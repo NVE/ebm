@@ -494,6 +494,89 @@ def collapse_years(expanded: pd.DataFrame) -> pd.DataFrame:
     return deduped.reset_index(drop=True)
 
 
+def collapse_dimensions(df: pd.DataFrame, **aliases: pd.DataFrame) -> pd.DataFrame:
+    """
+    Collapse equivalent rows by combining their dimension values.
+
+    The available dimensions are whichever of ``building_category``,
+    ``building_code``, ``building_condition``, ``condition``, ``purpose`` and
+    ``heating_systems`` occur in `df`. Rows with identical values in all other
+    retained columns are grouped together, and each dimension's distinct values
+    are sorted and joined with ``+``.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Data to collapse. If ``lineno`` is absent, it is added before grouping.
+    **aliases : pd.DataFrame
+        Optional alias lookup tables, passed as keyword arguments named for
+        columns in `df`. Each table's first column contains alias values and its
+        second column contains the corresponding group value. Matching aliases
+        in the result are replaced by their group value.
+
+    Returns
+    -------
+    pd.DataFrame
+        Rows grouped by their non-dimension values, with dimension values
+        combined using ``+``. If `df` has none of the supported dimension
+        columns, it is returned unchanged.
+
+    Raises
+    ------
+    ValueError
+        If an alias lookup table has duplicate values in either of its first
+        two columns.
+
+    Notes
+    -----
+    The ``+``-joined values are sorted and deduplicated. When ``lineno`` is
+    present, its values are used to combine otherwise equivalent source rows,
+    but are omitted from the returned columns.
+    """
+    def join_with_plus(x) -> str:
+        return '+'.join(sorted(set(x)))
+
+    _group_columns = [c for c in ['building_category', 'building_code', 'building_condition', 'condition', 'purpose', 'heating_systems'] if c in df.columns]
+    _value_columns = [c for c in df.columns if c not in _group_columns and c not in ['index', 'lineno', 'level_0'] and not df[c].isna().all()]
+
+    if not _group_columns:
+        return df
+    # Check for duplicate join columns in the alias dataframes
+    for alias, alias_df in aliases.items():
+        join_column = alias_df.columns[0]
+        alias_group = alias_df.columns[1]
+        if alias_df[join_column].duplicated().any():
+            _definitions = ', '.join(alias_df[alias_df[join_column].duplicated(keep=False)][alias_group])
+            _name = ', '.join(alias_df[alias_df[join_column].duplicated(keep=False)][alias].unique())
+            msg = f'Duplicate {join_column} {_name} for {_definitions}'
+            raise ValueError(msg)
+        if alias_df[alias_group].duplicated().any():
+            msg = f'Duplicate {alias_group} values found for the same group'
+            raise ValueError(msg)
+
+    join_plus_groups = {}
+    for c in _group_columns:
+        join_plus_groups[c] = (
+            c,
+            join_with_plus,
+        )
+
+    if 'lineno' not in df.columns:
+        df = df.pipe(add_lineno)
+    grouped_by_value = df.groupby(by=_value_columns)[_group_columns + ['lineno']].agg(**join_plus_groups).reset_index()
+
+    # Merge aliases into the main dataframe and fill in the group columns
+    for alias, alias_df in aliases.items():
+        join_column = alias_df.columns[0]
+        alias_group = alias_df.columns[1]
+        grouped_by_value = grouped_by_value.merge(alias_df, how='left', left_on=alias, right_on=join_column)
+        grouped_by_value[alias_group] = grouped_by_value[alias_group].fillna(grouped_by_value[alias])
+
+        grouped_by_value[alias] = grouped_by_value[alias_group].where(grouped_by_value[join_column] == grouped_by_value[alias], grouped_by_value[alias])
+
+    return grouped_by_value[_group_columns + _value_columns]
+
+
 def format_lines(_df: pd.DataFrame) -> list[str]:
     def format_conflict_values(row: pd.DataFrame, suffix: str) -> str:
         return ", ".join(

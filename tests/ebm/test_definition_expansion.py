@@ -2,11 +2,13 @@ import io
 import re
 import typing
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from ebm.definition_expansion import (
     build_grouping,
+    collapse_dimensions,
     collapse_years,
     expand_definitions,
     group_dupes_on_dupes,
@@ -982,7 +984,273 @@ def test_collapse_years_accept_missing_start_or_end_year(missing_column):
     pd.testing.assert_frame_equal(result, expected)
 
 
+def test_collapse_dimension_area_per_person():
+    df = pd.DataFrame([
+        ('sports', 1.3),
+        ('nursing_home', 1.3),
+    ], columns=['building_category', 'area_per_person'])
+    building_category = pd.DataFrame({'building_category': ['hospital+nursing_home', 'sports',],
+                                      'building_group': ['health', 'leisure', ]})
+
+    result = collapse_dimensions(df, building_category=building_category)
+
+    expected = pd.DataFrame([
+        ('nursing_home+sports', 1.3),
+    ], columns=['building_category', 'area_per_person'])
+
+
+    assert result['building_category'].tolist() == expected['building_category'].tolist()
+
+
+def test_collapse_dimension_area_per_person_non_residential():
+    df = pd.DataFrame([
+        ('nursing_home', 1.3),
+        ('sports', 1.3),
+    ], columns=['building_category', 'area_per_person'])
+    building_category = pd.DataFrame({'building_category': ['nursing_home+sports'],
+                                      'building_group': ['non_residential',]})
+
+    result = collapse_dimensions(df, building_category=building_category)
+
+    expected = pd.DataFrame([
+        ('non_residential', 1.3),
+    ], columns=['building_category', 'area_per_person'])
+
+    assert result['building_category'].tolist() == expected['building_category'].tolist()
+
+@pytest.mark.parametrize(('categories', 'alias', 'expected_match'),
+    [
+        pytest.param(
+            [('sports', 1.3)],
+            (['sports', 'sports'], ['leisure1', 'leisure2']),
+            r'Duplicate building_category sports for leisure1, leisure2',
+            id='duplicate_category'),
+    ]
+)
+def test_collapse_dimension_area_per_person_duplicate_category(categories, alias, expected_match):
+    df = pd.DataFrame(categories,
+        columns=['building_category', 'area_per_person'])
+
+    building_category = pd.DataFrame({'building_category': ['sports', 'sports'],
+                                      'building_group': ['leisure1','leisure2']})
+
+    with pytest.raises(ValueError, match=expected_match):
+        collapse_dimensions(df, building_category=building_category)
+
+
+def test_collapse_dimension_area_per_person_building_group_cannot_have_duplicates():
+    df = pd.DataFrame([
+        ('nursing_home', 1.3),
+        ('sports', 1.3),
+    ], columns=['purpose', 'area_per_person'])
+    purpose = pd.DataFrame({'purpose': ['nursing_home', 'sports'],
+                                      'purpose_group': ['non_residential','non_residential']})
+
+    with pytest.raises(ValueError, match=r'Duplicate purpose_group values found for the same group'):
+        collapse_dimensions(df, purpose=purpose)
+
+
+def test_collapse_dimensions_heating_systems_initial_shares():
+    """collapse_dimensions should work with heating_systems_initial_shares.
+    group columns
+     - building_category
+     - building_code
+     - heating_systems
+     - year
+    value columns:
+     - heating_system_share
+    """
+    df = pd.DataFrame([
+        ('house', 'TEK01', 'DH', 2023, 1.3),
+        ('apartment_block', 'TEK01', 'DH', 2023, 1.3),
+        ('apartment_block', 'TEK02', 'DH', 2023, 1.3),
+        ('house', 'TEK02', 'DH', 2023, 1.3),
+    ], columns=['building_category', 'building_code', 'heating_systems', 'year', 'heating_system_share'])
+
+    building_category_alias = pd.DataFrame({'building_category': ['apartment_block+house'], 'building_group': ['residential',]})
+
+    building_code_alias = pd.DataFrame({'building_code': ['TEK01+TEK02'], 'building_code_group': ['default',]})
+    result = collapse_dimensions(df, building_category=building_category_alias, building_code=building_code_alias)
+
+    assert result['building_category'].tolist() == ['residential']
+    assert result['building_code'].tolist() == ['default']
+
+
+def test_collapse_dimensions_improvement_building_upgrade():
+    """collapse_dimensions should work with improvement_building_upgrade.
+
+    group columns
+     - building_category
+     - building_code
+     - purpose
+     - building_condition
+
+    value columns:
+     - reduction_share
+    """
+    df = pd.DataFrame([
+        ('cat1', 'default', 'heating_rv', 'original_condition', 0.1),
+        ('cat2', 'default', 'heating_rv', 'original_condition', 0.1),
+        ('cat1', 'default', 'heating_rv', 'renovation', 0.1),
+        ('cat2', 'default', 'heating_rv', 'renovation', 0.1),
+    ], columns=['building_category', 'building_code', 'purpose', 'building_condition', 'heating_system_share'])
+
+    building_category_alias = pd.DataFrame({'building_category': ['cat1+cat2'], 'building_group': ['default',]})
+    building_code_alias = pd.DataFrame({'building_code': ['TEK01+TEK02'], 'building_code_group': ['default',]})
+    building_condition_alias = pd.DataFrame({'building_condition': ['original_condition+renovation'], 'building_condition_group': ['default',]})
+
+    result = collapse_dimensions(df,
+                                 building_category=building_category_alias,
+                                 building_code=building_code_alias,
+                                 building_condition=building_condition_alias)
+
+    assert result['building_condition'].tolist() == ['default']
+    assert result['purpose'].tolist() == ['heating_rv']
+    assert result['building_code'].tolist() == ['default']
+    assert result['building_category'].tolist() == ['default']
+
+
+@pytest.mark.parametrize(('grouping_column', 'value_column'), [
+                         pytest.param('building_code', 'value', id='grouping_column_building_code'),
+                         pytest.param('purpose', 'value', id='purpose'),
+                         pytest.param('condition', 'value', id='condition'),
+                         pytest.param('building_condition', 'share', id='building_condition'),
+])
+def test_collapse_dimensions_grouping_columns(grouping_column, value_column):
+    """
+    collapse_dimensions should work with a predefined set of grouping columns and value columns.
+    """
+    grouping_column = 'building_code'
+
+    df = pd.DataFrame([
+        ('cat1', 'G1', 0.1),
+        ('cat1', 'G2', 0.1),
+        ('cat2', 'G1', 0.1),
+        ('cat2', 'G2', 0.1),
+        ('cat1', 'G3', 0.2),
+        ('cat3', 'G2', 0.3),
+        ('cat3', 'G3', 0.3),
+    ], columns=['building_category', grouping_column, value_column])
+
+    building_category_alias = pd.DataFrame({'building_category': ['cat1+cat2'], 'building_group': ['grouped_buildings',]})
+    building_code_alias = pd.DataFrame({grouping_column: ['G1+G2'], 'building_code_group': ['special_alias', ]})
+
+    result = collapse_dimensions(df, **{'building_category': building_category_alias, grouping_column: building_code_alias})
+
+    assert grouping_column in result.columns, f"Column '{grouping_column}' not found in result DataFrame"
+    assert value_column in result.columns, f"Column '{value_column}' not found in result DataFrame"
+
+    assert result['building_category'].tolist() == ['grouped_buildings', 'cat1', 'cat3']
+    assert result[grouping_column].tolist() == ['special_alias', 'G3', 'G2+G3']
+    assert result[value_column].tolist() == [0.1, 0.2, 0.3]
+
+
+def test_collapse_dimensions_energy_need_behavuiour_factor():
+    energy_need_behaviour_factor_csv = """building_category,building_code,purpose,behaviour_factor,start_year,end_year
+residential,default,default,1,2020,
+house,PRE_TEK49+TEK69+TEK87+TEK49+TEK97,default,0.9,2020,
+house,default,lighting,0.85,2020,
+non_residential,default,default,1.06,2020,
+retail,default,electrical_equipment,2,2020,
+    """
+
+    energy_need_behaviour_factor = pd.read_csv(io.StringIO(energy_need_behaviour_factor_csv))
+
+    building_category_alias = pd.DataFrame(
+        {
+            'building_categories': [
+                'apartment_block+culture+hospital+hotel+house+kindergarten+nursing_home+office+retail+school+sports+storage_repairs+university',
+                'culture+hospital+hotel+kindergarten+nursing_home+office+retail+school+sports+storage_repairs+university',
+                'apartment_block+house',
+            ],
+            'building_group': [
+                'default',
+                'non_residential',
+                'residential',
+            ],
+        }
+    )
+
+    building_code_alias = pd.DataFrame(
+        {
+            'building_code': [
+                'PRE_TEK49',
+                'TEK49',
+                'TEK69',
+                'TEK87',
+                'TEK97',
+                'TEK07',
+                'TEK10',
+                'TEK17',
+            ],
+            'building_year': [
+                1945,
+                1962,
+                1977,
+                1991,
+                2002,
+                2012,
+                2018,
+                2025,
+            ],
+            'period_start_year': [
+                0,
+                1949,
+                1969,
+                1987,
+                1997,
+                2007,
+                2011,
+                2020,
+            ],
+            'period_end_year': [
+                np.nan,
+                np.nan,
+                np.nan,
+                np.nan,
+                np.nan,
+                np.nan,
+                np.nan,
+                np.nan,
+            ],
+        }
+    )
+
+    purpose_all = [
+        'cooling',
+        'electrical_equipment',
+        'fans_and_pumps',
+        'heating_dwh',
+        'heating_rv',
+        'lighting',
+    ]
+    purpose_alias = pd.DataFrame({'purpose': '+'.join(purpose_all), 'purpose_group': ['default']})
+
+    result = collapse_dimensions(
+        energy_need_behaviour_factor, building_category=building_category_alias, building_code=building_code_alias, purpose=purpose_alias
+    )
+
+    assert result['building_category'].tolist() == [ 'house', 'house', 'residential', 'non_residential', 'retail']
+    assert result['behaviour_factor'].tolist() == [ 0.85, 0.9, 1.0, 1.06, 2.0]
+
+
+def test_collapse_dimensions_population_forecast():
+    population_forecast = pd.DataFrame(
+        {
+            'year': [2008, 2009, 2010, 2011, 2012, 2013],
+            'population': [4737171, 4799252, 4858199, 4920305, 4985870, 5051275],
+            'household_size': [float('nan'), float('nan'), 2.22, 2.22, 2.22, 2.2],
+        }
+    )
+
+    df = collapse_dimensions(population_forecast).fillna(-1)
+    assert isinstance(df, pd.DataFrame)
+
+    assert df['year'].tolist() == [2008, 2009, 2010, 2011, 2012, 2013]
+    assert df['population'].tolist() == [4737171, 4799252, 4858199, 4920305, 4985870, 5051275]
+    assert df['household_size'].tolist() == [-1, -1, 2.22, 2.22, 2.22, 2.2]
+
+
 if __name__ == "__main__":
     import sys
-
     pytest.main([sys.argv[0]])

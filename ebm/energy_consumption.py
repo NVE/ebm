@@ -204,6 +204,32 @@ class EnergyConsumption:
 
 
 def calibrate_heating_systems(df: pd.DataFrame, factor: pd.DataFrame, multiply=False) -> pd.DataFrame:
+    """Calibrate heating-system shares using transfer factors.
+
+    Each calibration row adjusts the share for the ``to`` heating system
+    according to ``factor`` and applies the corresponding change to the
+    ``from`` heating system. Systems without a matching calibration are kept
+    in the result.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Heating-system shares. Must contain ``building_category``,
+        ``building_code``, ``year``, ``heating_systems``, and
+        ``heating_system_share`` columns.
+    factor : pandas.DataFrame
+        Calibration rules. Must contain ``building_category``, ``to``,
+        ``from``, and ``factor`` columns. ``to`` and ``from`` identify the
+        receiving and donating heating systems, respectively.
+    multiply : bool, default=False
+        Whether to scale calibration factors by 100 before applying them.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The calibrated heating-system shares, including the original share
+        and the calculated additions, subtractions, and total change.
+    """
     # When factor is empty or all factors are 1.0, there is no need to change anything.
     if len(factor) == 0 or (factor.factor == 1.0).all():
         return df.assign(

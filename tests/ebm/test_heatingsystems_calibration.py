@@ -360,3 +360,7 @@ apartment_block,TEK07,2023,Gas
     assert column in result.columns, f"Expected column '{column}' not found in result columns: {result.columns}"
     assert result[column].to_list() == pytest.approx(expected_values, rel=1e-8, nan_ok=True)
 
+
+if __name__ == "__main__":
+    import sys
+    pytest.main([sys.argv[0]])

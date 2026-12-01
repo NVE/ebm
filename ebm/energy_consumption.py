@@ -206,9 +206,12 @@ class EnergyConsumption:
 def calibrate_heating_systems(df: pd.DataFrame, factor: pd.DataFrame, multiply=False) -> pd.DataFrame:
     # When factor is empty or all factors are 1.0, there is no need to change anything.
     if len(factor) == 0 or (factor.factor == 1.0).all():
-        return df.assign(sub=0.0,
-                         add=np.nan,
-                         )
+        return df.assign(
+            original_share=df.heating_system_share,
+            sub=0.0,
+            add=np.nan,
+            change=0.0,
+    )
     original = df.copy()
     factor = factor.copy()
 
@@ -252,11 +255,16 @@ def calibrate_heating_systems(df: pd.DataFrame, factor: pd.DataFrame, multiply=F
     df_to_sum.loc[:, 'sub'] = df_to_sum.loc[:, 'sub'].fillna(0)
 
     df_to_sum.heating_system_share = df_to_sum.heating_system_share + df_to_sum['add'].fillna(0) + df_to_sum['sub'].fillna(0)
+    df_to_sum = df_to_sum.assign(change=df_to_sum['add'].fillna(0) + df_to_sum['sub'].fillna(0))
 
     calibrated_and_original = pd.concat([df_to_sum.reset_index(), original.reset_index()]).drop_duplicates(
         ['building_category', 'building_code', 'year', 'heating_systems'],
         keep='first').drop(columns='index',
                            errors='ignore')
+    calibrated_and_original = calibrated_and_original.merge(
+        df.rename(columns={'heating_system_share': 'original_share'}),
+        on=['building_category', 'building_code', 'year', 'heating_systems'],
+        how='left', suffixes=('', '_original'))
 
     return calibrated_and_original.reset_index(drop=True)
 

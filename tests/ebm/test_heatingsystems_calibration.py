@@ -331,6 +331,8 @@ apartment_block,Gas,0,Electric boiler
     ('heating_system_share', [0.1, 0.65, 0.25, 0.0]),
     ('add', [np.nan, np.nan, -0.25, -0.2]),
     ('sub', [0.0, 0.45, 0.0, 0.0]),
+    ('change', [0.0, 0.45, -0.25, -0.2]),
+    ('original_share', [0.1, 0.2, 0.5, 0.2]),
 ])
 def test_heating_system_calibration_return_expected_columns(column, expected_values):
     df = pd.read_csv(io.StringIO("""building_category,building_code,heating_system_share,heating_systems,year

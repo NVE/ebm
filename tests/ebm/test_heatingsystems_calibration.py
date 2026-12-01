@@ -361,6 +361,28 @@ apartment_block,TEK07,2023,Gas
     assert result[column].to_list() == pytest.approx(expected_values, rel=1e-8, nan_ok=True)
 
 
+def test_heating_system_calibration_handle_missing_heating_systems():
+    df = pd.read_csv(io.StringIO("""building_category,building_code,heating_system_share,heating_systems,year
+apartment_block,TEK07,0.4,DH,2023
+apartment_block,TEK07,0.6,Electricity,2023
+""".strip()))
+
+    cal = pd.read_csv(io.StringIO("""building_category,to,factor,from
+apartment_block,Electricity,0.1,Electric boiler
+apartment_block,Electric boiler,0.2,DH
+    """.strip()))
+    cal = pd.DataFrame(data=[], columns=['building_category', 'to', 'factor', 'from'])
+
+    result = calibrate_heating_systems(df, cal)[_COLUMNS_TO_CHECK]
+    expected = pd.read_csv(io.StringIO("""building_category,building_code,year,heating_systems,heating_system_share
+apartment_block,TEK07,2023,DH,0.4
+apartment_block,TEK07,2023,Electricity,0.6
+""".strip()))
+
+    pd.testing.assert_frame_equal(result, expected)
+
+
+
 if __name__ == "__main__":
     import sys
     pytest.main([sys.argv[0]])

@@ -7,6 +7,7 @@ import pytest
 
 from ebm.energy_consumption import calibrate_heating_systems
 
+_COLUMNS_TO_CHECK = ['building_category', 'building_code', 'year', 'heating_systems', 'heating_system_share']
 
 def test_heating_system_calibration_keep_uncalibrated_heating_systems_in_frame():
     """
@@ -24,7 +25,7 @@ house,TEK07,2023,DH-Gas,0.25
 house,DH,1.1,DH-Bio
     """.strip()))
 
-    result = calibrate_heating_systems(df, cal)
+    result = calibrate_heating_systems(df, cal)[_COLUMNS_TO_CHECK]
     expected = pd.read_csv(io.StringIO("""building_category,building_code,year,heating_systems,heating_system_share
 house,TEK07,2023,DH,0.55
 house,TEK07,2023,DH-Bio,0.20
@@ -49,7 +50,7 @@ apartment_block,Electricity,1,Electrical boiler
 house,DH-Bio,2,DH
     """.strip()))
 
-    result = calibrate_heating_systems(df, cal)
+    result = calibrate_heating_systems(df, cal)[_COLUMNS_TO_CHECK]
     expected = pd.read_csv(io.StringIO("""building_category,building_code,year,heating_systems,heating_system_share
 apartment_block,TEK07,2023,Electricity,0.55
 apartment_block,TEK07,2023,Gas,0.45
@@ -76,7 +77,7 @@ house,DH-Ingen,1.1,DH-Bio
 house,DH-Ingen,1.1,DH-Gas
     """.strip()))
 
-    result = calibrate_heating_systems(df, cal).reset_index(drop=True)
+    result = calibrate_heating_systems(df, cal)[_COLUMNS_TO_CHECK].reset_index(drop=True)
     expected = pd.read_csv(io.StringIO("""building_category,building_code,year,heating_systems,heating_system_share
 house,TEK07,2023,DH-Bio,0.2
 house,TEK07,2023,DH-Gas,0.2
@@ -155,7 +156,7 @@ house,TEK10,2024,DH-Bio,0.25
 house,DH-Ingen,1.1,DH-Bio
     """.strip()))
     # house,DH-Ingen,1.1,DH-Gas
-    result = calibrate_heating_systems(df, cal).reset_index(drop=True)
+    result = calibrate_heating_systems(df, cal)[_COLUMNS_TO_CHECK].reset_index(drop=True)
     expected = pd.read_csv(io.StringIO("""building_category,building_code,year,heating_systems,heating_system_share
 house,TEK07,2023,DH-Bio,0.2
 house,TEK07,2023,DH-Ingen,0.55
@@ -196,7 +197,7 @@ house,Electric boiler,Electricity,1.05"""))
 
     df = df[df['building_category'] == 'house']
     cal = cal[cal['building_category'] == 'house']
-    result = calibrate_heating_systems(df, cal)
+    result = calibrate_heating_systems(df, cal)[_COLUMNS_TO_CHECK]
     # assert df.sum().heating_system_share == 1.0
     expected = pd.read_csv(io.StringIO("""building_category,building_code,year,heating_systems,heating_system_share
 house,TEK07,2023,DH,0.02133
@@ -231,7 +232,7 @@ apartment_block,DH,1.0,Electricity
 apartment_block,Bio,1.0,Electricity
     """.strip()))
 
-    result = calibrate_heating_systems(df, cal)
+    result = calibrate_heating_systems(df, cal)[_COLUMNS_TO_CHECK]
     expected = pd.read_csv(io.StringIO("""building_category,building_code,year,heating_systems,heating_system_share
 apartment_block,TEK07,2023,DH,4.0
 apartment_block,TEK07,2023,Electric boiler,1.5
@@ -291,5 +292,37 @@ apartment_block,Gas,0,Electric boiler
     assert result.loc[('house', 'TEK49', 2023, slice(None)), 'heating_system_share'].sum() == 1.0
     assert result.loc[('apartment_block', 'TEK49', 2023, slice(None)), 'heating_system_share'].sum().round(12) == 1.0
 
+import numpy as np
 
+
+@pytest.mark.parametrize(('column', 'expected_values'), [
+    ('heating_system_share', [0.1, 0.65, 0.25, 0.0]),
+    ('add', [np.nan, np.nan, -0.25, -0.2]),
+    ('sub', [0.0, 0.45, 0.0, 0.0]),
+])
+def test_heating_system_calibration_return_expected_columns(column, expected_values):
+    df = pd.read_csv(io.StringIO("""building_category,building_code,heating_system_share,heating_systems,year
+apartment_block,TEK07,0.1,DH,2023
+apartment_block,TEK07,0.2,Electric boiler,2023
+apartment_block,TEK07,0.5,Electricity,2023
+apartment_block,TEK07,0.2,Gas,2023
+""".strip()))
+
+    cal = pd.read_csv(io.StringIO("""building_category,to,factor,from
+apartment_block,Electricity,0.5,Electric boiler
+apartment_block,Gas,0.0,Electric boiler
+    """.strip()))
+
+    result = calibrate_heating_systems(df, cal)
+    expected = pd.read_csv(io.StringIO("""building_category,building_code,year,heating_systems
+apartment_block,TEK07,2023,DH
+apartment_block,TEK07,2023,Electric boiler
+apartment_block,TEK07,2023,Electricity
+apartment_block,TEK07,2023,Gas
+""".strip()))
+
+    pd.testing.assert_frame_equal(result[['building_category', 'building_code', 'year', 'heating_systems']], expected)
+
+    assert column in result.columns, f"Expected column '{column}' not found in result columns: {result.columns}"
+    assert result[column].to_list() == pytest.approx(expected_values, rel=1e-8, nan_ok=True)
 

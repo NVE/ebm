@@ -255,8 +255,7 @@ def calibrate_heating_systems(df: pd.DataFrame, factor: pd.DataFrame, multiply=F
         keep='first').drop(columns='index',
                            errors='ignore')
 
-    columns_to_keep = ['building_category', 'building_code', 'year', 'heating_systems', 'heating_system_share']
-    return calibrated_and_original[columns_to_keep].reset_index(drop=True)
+    return calibrated_and_original.reset_index(drop=True)
 
 
 def calibrate_heating_systems_adder(df: pd.DataFrame, factor: pd.DataFrame) -> pd.DataFrame:

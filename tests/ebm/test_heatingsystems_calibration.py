@@ -2,6 +2,7 @@ import io
 import os
 import pathlib
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -96,23 +97,54 @@ def test_heating_system_calibration_works_with_no_calibration():
     When no factor are provided to calibrate_heating_system, simply return the original dataframe
     """
 
-    df = pd.read_csv(io.StringIO("""building_category,building_code,heating_system_share,heating_systems,year
-house,TEK07,0.5,DH-Ingen,0.0,2023
-house,TEK07,0.25,DH-Bio,0.05,2023
-house,TEK07,0.25,DH-Gas,0.05,2023
+    df = pd.read_csv(io.StringIO("""
+building_category,building_code,heating_system_share,heating_systems,year
+house,TEK07,0.5,DH-Ingen,2023
+house,TEK07,0.25,DH-Bio,2023
+house,TEK07,0.25,DH-Gas,2023
 """.strip()))
 
     cal = pd.DataFrame(data=[], columns=['building_category', 'to', 'factor', 'from'])
 
     result = calibrate_heating_systems(df, cal)
-    expected = pd.read_csv(io.StringIO("""building_category,building_code,heating_system_share,heating_systems,year
-house,TEK07,0.5,DH-Ingen,0.0,2023
-house,TEK07,0.25,DH-Bio,0.05,2023
-house,TEK07,0.25,DH-Gas,0.05,2023
-""".strip()))
 
-    pd.testing.assert_frame_equal(result, expected, check_like=True)
-    assert result is df
+    assert result['building_category'].to_list() == [
+        'house',
+        'house',
+        'house',
+    ]
+    assert result['building_code'].to_list() == [
+        'TEK07',
+        'TEK07',
+        'TEK07',
+    ]
+    assert result['heating_systems'].to_list() == [
+        'DH-Ingen',
+        'DH-Bio',
+        'DH-Gas',
+    ]
+    assert result['year'].to_list() == [
+        2023,
+        2023,
+        2023,
+    ]
+    assert result['heating_system_share'].to_list() == [
+        0.5,
+        0.25,
+        0.25,
+    ]
+    assert result['add'].to_list() == pytest.approx([
+        np.nan,
+        np.nan,
+        np.nan,
+    ], nan_ok=True)
+
+    assert result['sub'].to_list() == [
+        0.0,
+        0.0,
+        0.0,
+    ]
+
 
 
 @pytest.mark.skipif(not pathlib.Path('C:/Users/kenord/pyc/workspace').is_dir(), reason='Require special environment')
@@ -292,7 +324,7 @@ apartment_block,Gas,0,Electric boiler
     assert result.loc[('house', 'TEK49', 2023, slice(None)), 'heating_system_share'].sum() == 1.0
     assert result.loc[('apartment_block', 'TEK49', 2023, slice(None)), 'heating_system_share'].sum().round(12) == 1.0
 
-import numpy as np
+
 
 
 @pytest.mark.parametrize(('column', 'expected_values'), [

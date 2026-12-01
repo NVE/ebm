@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 from loguru import logger
 
@@ -205,7 +206,9 @@ class EnergyConsumption:
 def calibrate_heating_systems(df: pd.DataFrame, factor: pd.DataFrame, multiply=False) -> pd.DataFrame:
     # When factor is empty or all factors are 1.0, there is no need to change anything.
     if len(factor) == 0 or (factor.factor == 1.0).all():
-        return df
+        return df.assign(sub=0.0,
+                         add=np.nan,
+                         )
     original = df.copy()
     factor = factor.copy()
 

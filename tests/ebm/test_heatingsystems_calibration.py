@@ -382,6 +382,43 @@ apartment_block,TEK07,2023,Electricity,0.6
     pd.testing.assert_frame_equal(result, expected)
 
 
+@pytest.mark.parametrize(('key', 'expected_share'), [
+                         pytest.param('from', 0.0),
+                         pytest.param('to', 1.0),
+])
+def test_heating_system_calibration_when_calibration_from_factor_is_greater_than_value(key, expected_share):
+    df = pd.DataFrame([
+        ['house', 'TEK07', 2023, 'to', 0.5],
+        ['house', 'TEK07', 2023, 'from', 0.5],
+    ], columns=['building_category', 'building_code', 'year', 'heating_systems', 'heating_system_share'])
+    cal = pd.DataFrame([
+        ['house', 'to', 10.0, 'from'],
+    ], columns=['building_category', 'to', 'factor', 'from'])
+
+    result = calibrate_heating_systems(df, cal)
+
+    donor_share = result.loc[result.heating_systems == key, 'heating_system_share'].item()
+    assert donor_share == pytest.approx(expected_share)
+
+
+def test_heating_system_calibration_scales_competing_transfers_to_available_share():
+    df = pd.DataFrame([
+        ['house', 'TEK07', 2023, 'receiver_a', 0.3],
+        ['house', 'TEK07', 2023, 'receiver_b', 0.4],
+        ['house', 'TEK07', 2023, 'donor', 0.3],
+    ], columns=['building_category', 'building_code', 'year', 'heating_systems', 'heating_system_share'])
+    cal = pd.DataFrame([
+        ['house', 'receiver_a', 3.0, 'donor'],
+        ['house', 'receiver_b', 3.0, 'donor'],
+    ], columns=['building_category', 'to', 'factor', 'from'])
+
+    result = calibrate_heating_systems(df, cal).set_index('heating_systems')['heating_system_share']
+
+    assert result['receiver_a'] == pytest.approx(0.3 + 0.6 * 3 / 14)
+    assert result['receiver_b'] == pytest.approx(0.4 + 0.8 * 3 / 14)
+    assert result['donor'] == pytest.approx(0.0)
+    assert result.sum() == pytest.approx(1.0)
+
 
 if __name__ == "__main__":
     import sys

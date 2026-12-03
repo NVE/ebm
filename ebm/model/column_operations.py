@@ -1,13 +1,14 @@
-import pathlib
+from importlib.resources import files
 from typing import List, Optional
 
+import numpy as np
 import pandas as pd
 from pandera.typing.common import DataFrameBase
 
 from ebm.model.building_category import BuildingCategory
 
 
-def explode_building_category_column(df: pd.DataFrame, unique_columns: List[str]) -> pd.DataFrame:
+def explode_building_category_column(df: pd.DataFrame, unique_columns: list[str]) -> pd.DataFrame:
     """
         Explodes the 'building_category' column in the DataFrame into multiple columns based on residential and non-residential categories.
 
@@ -38,8 +39,8 @@ def explode_building_category_column(df: pd.DataFrame, unique_columns: List[str]
     return df
 
 
-def explode_building_code_column(df: pd.DataFrame, unique_columns: List[str],
-                       default_building_code: None | pd.DataFrame = None) -> pd.DataFrame:
+def explode_building_code_column(df: pd.DataFrame, unique_columns: list[str],
+                       default_building_code: pd.DataFrame | None = None) -> pd.DataFrame:
     """
         Explodes the 'building_code' column in the DataFrame into multiple columns based on the provided building_codelist.
 
@@ -57,8 +58,12 @@ def explode_building_code_column(df: pd.DataFrame, unique_columns: List[str],
         pd.DataFrame
             The DataFrame with exploded 'building_code' columns.
         """
-    # Hvor skal building_code_list hentes fra?
-    building_code_list = pd.read_csv(pathlib.Path(__file__).parent.parent / 'data' / 'original' /'building_code_parameters.csv')['building_code'].unique() if default_building_code is None else default_building_code
+    if default_building_code is None:
+        resource = files('ebm.data.original').joinpath('building_code_parameters.csv')
+        with resource.open('rb') as csv_file:
+            building_code_list = pd.read_csv(csv_file)['building_code'].unique()
+    else:
+        building_code_list = default_building_code
     df = explode_column_alias(df=df,
                               column='building_code',
                               values=building_code_list,
@@ -66,9 +71,9 @@ def explode_building_code_column(df: pd.DataFrame, unique_columns: List[str],
     return df
 
 
-def explode_unique_columns(df: pd.DataFrame| DataFrameBase,
-                           unique_columns: List[str],
-                           default_building_code: List[str]|None = None) -> pd.DataFrame:
+def explode_unique_columns(df: pd.DataFrame | DataFrameBase,
+                           unique_columns: np.ndarray| list [str],
+                           default_building_code: np.ndarray| list[str]|None = None) -> pd.DataFrame:
     """
     Explodes 'building_code' and 'building_category' columns in df.
 

@@ -4,7 +4,12 @@ import shutil
 from unittest.mock import Mock
 
 import pandas as pd
-import pandera as pa
+
+# Try to import pandera.pandas for compatibility with newer versions of Pandera. If not available, fall back to importing pandera directly.
+try:
+    import pandera.pandas as pa
+except (ImportError, ModuleNotFoundError):
+    import pandera as pa
 import pytest
 
 from ebm.model.file_handler import FileHandler
@@ -20,9 +25,10 @@ def tmp_file_handler(tmp_path):
     return file_handler
 
 def test_default_data_directory():
-    """Return the default data directory: calibrated"""
-    expected_directory = pathlib.Path(__file__).parent.parent.parent / 'ebm' / 'data' / 'short_analysis_2025'
-    assert FileHandler.default_data_directory() == expected_directory
+    """Return the default data directory: short_analysis_2025"""
+    default_data = FileHandler.default_data_directory()
+    assert default_data.name == 'short_analysis_2025'
+    assert default_data.joinpath('area.csv').is_file()
 
 
 def test_check_for_missing_files_return_list(tmp_path):
@@ -51,7 +57,8 @@ def test_check_for_missing_files_return_list(tmp_path):
     assert 'heating_system_initial_shares.csv' in missing_files
     assert 'heating_system_efficiencies.csv' in missing_files
     assert 'heating_system_forecast.csv' in missing_files
-    assert len(missing_files) == 16, 'Unexpected list length returned from check_for_missing_files'
+    assert 'building_category.csv' in missing_files
+    assert len(missing_files) == 17, 'Unexpected list length returned from check_for_missing_files'
 
 
 def test_check_for_missing_files_raises_file_not_found_error(tmp_path):
@@ -147,6 +154,7 @@ def test_filehandler_create_missing_input_files(tmp_path):
     assert (input_directory / 'heating_system_initial_shares.csv').is_file()
     assert (input_directory / 'heating_system_efficiencies.csv').is_file()
     assert (input_directory / 'heating_system_forecast.csv').is_file()
+    assert (input_directory / 'building_category.csv').is_file()
 
 
 def test_filehandler_create_missing_input_files_from_source_directory(tmp_path):
@@ -234,7 +242,8 @@ def test_filehandler_validate_created_input_file(tmp_file_handler):
                                              FileHandler.AREA_NEW_RESIDENTIAL_BUILDINGS,
                                              FileHandler.NEW_BUILDINGS_RESIDENTIAL,
                                              FileHandler.POPULATION_FORECAST,
-                                             FileHandler.S_CURVE])
+                                             FileHandler.S_CURVE,
+                                             FileHandler.BUILDING_CATEGORY])
 def test_validate_input_file_validates_expected_files(tmp_file_handler, input_file_name):
     """
     Ensure all files are validated in validate_input_files()
@@ -267,12 +276,28 @@ def test_filehandler_validate_created_input_file_raises_schemaerrors_on_fail(tmp
         tmp_file_handler.validate_input_files()
 
 
+def test_filehandler_get_building_category(tmp_path):
+    fh = FileHandler(directory=tmp_path)
+    fh.get_file = Mock(return_value='FROM_FILE')
+
+    assert fh.get_building_category() == 'FROM_FILE'
+    fh.get_file.assert_called_with('building_category.csv')
+
+
 def test_filehandler_get_area_per_person_calls_get_file(tmp_path):
     fh = FileHandler(directory=tmp_path)
     fh.get_file = Mock(return_value='FROM_FILE')
 
     assert fh.get_area_per_person() == 'FROM_FILE'
     fh.get_file.assert_called_with('area_per_person.csv')
+
+
+def test_filehandler_get_energy_need_improvements_include_lineno_column(tmp_file_handler):
+    result = tmp_file_handler.get_energy_need_yearly_improvements()
+
+    assert 'lineno' in result.columns
+    assert result.lineno.to_list() == [i+2 for i in range(len(result))]
+
 
 
 if __name__ == "__main__":

@@ -22,6 +22,11 @@ New built useful floor area for residential buildings in 2020 and 2021 from stat
 |area_per_person_ref| |br|
 Useful floor area for new non-residential buildings based on population growth.
 
+.. _building_category csv:
+
+|building_category_ref| |br|
+Building categories and what group of buildings they belong to in the model. Each category represents a type of building.
+
 .. _building_code_parameters csv:
 
 |building_code_parameters_ref| |br|
@@ -233,17 +238,7 @@ The input constraints, datatypes and accepted values are listed per input file i
             - required
             - values: heating_rv, heating_dhw, fans_and_pumps, lighting, electrical_equipment, cooling, default
 
-            ``period_start_year``
-            - required
-            - integer value
-            - value **≥** 0
-
-            ``period_end_year``
-            - required
-            - integer value
-            - value **≥** 0
-
-            ``improvement_at_period_end``
+            ``behaviour_factor``
             - required
             - float using a decimal point ('.') as the separator
             - **0.0** ≤ value ≤ **1.0**
@@ -428,6 +423,16 @@ The input constraints, datatypes and accepted values are listed per input file i
 
    .. tab:: Other
       .. tabs::
+         .. tab:: building_category
+            ``building_category``
+            - required
+            - values: Any string with letters, numbers and underscore
+
+            ``building_group``
+            - required
+            - values: ``residential`` or ``non_residential``
+
+
          .. tab:: building_code_parameters
             ``building_code``
             - required

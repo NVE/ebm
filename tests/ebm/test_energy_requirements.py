@@ -28,10 +28,10 @@ def test_calculate_reduction_policy():
 
     p_i_df = pd.DataFrame(
         data=[
-            ['house', 'TEK01', 'lighting', 2011, 0.6, 2015],
-            ['kindergarten', 'TEK01', 'lighting', 2012, 0.6, 2016]
+            ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 2011, 0.6, 2015],
+            ['kindergarten', 'TEK01', 'lighting', 'improvement_at_end_year', 2012, 0.6, 2016]
         ],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'improvement_at_end_year', 'end_year'])
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'value', 'end_year'])
 
     df = calculate_reduction_policy(policy_improvement=p_i_df, all_things=all_things)
     df = df.set_index(['building_category', 'building_code', 'purpose', 'year'])
@@ -49,6 +49,36 @@ def test_calculate_reduction_policy():
     pd.testing.assert_series_equal(df['reduction_policy'], expected_reduction_policy)
 
 
+@pytest.mark.parametrize(('column_to_drop', 'expected_error_message'), [
+    pytest.param(('function', ), 'DataFrame `policy_improvement` does not contain all required columns. Missing column: function', id='missing_function'),
+    pytest.param(('start_year',), 'DataFrame `policy_improvement` does not contain all required columns. Missing column: start_year', id='missing_start_year'),
+    pytest.param(('start_year', 'end_year', ), 'DataFrame `policy_improvement` does not contain all required columns. Missing columns: start_year, end_year', id='missing_end_year'),
+    pytest.param(('building_category',), 'DataFrame `policy_improvement` does not contain all required columns. Missing column: building_category', id='missing_building_category'),
+    pytest.param(('building_code',), 'DataFrame `policy_improvement` does not contain all required columns. Missing column: building_code', id='missing_building_code'),
+    pytest.param(('purpose',), 'DataFrame `policy_improvement` does not contain all required columns. Missing column: purpose', id='missing_purpose'),
+]
+)
+def test_calculate_reduction_policy_require_function_column(column_to_drop: tuple[str], expected_error_message: str):
+    period = YearRange(2011, 2017)
+
+    all_things = pd.DataFrame(
+        data=[['house', 'TEK01', 'lighting', y] for y in period]
+             + [['kindergarten', 'TEK01', 'lighting', y] for y in period],
+        columns=['building_category', 'building_code', 'purpose', 'year'])
+
+    p_i_df = pd.DataFrame(
+        data=[
+            ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 2011, 0.6, 2015],
+            ['kindergarten', 'TEK01', 'lighting', 'improvement_at_end_year', 2012, 0.6, 2016]
+        ],
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'value', 'end_year'])
+
+    df = p_i_df.drop(columns=list(column_to_drop))
+
+    with pytest.raises(ValueError, match=expected_error_message):
+        calculate_reduction_policy(policy_improvement=df, all_things=all_things)
+
+
 def test_calculate_reduction_policy_with_start_year_in_all_things():
     period = YearRange(2011, 2017)
     dm = DatabaseManager()
@@ -60,12 +90,16 @@ def test_calculate_reduction_policy_with_start_year_in_all_things():
 
     p_i_df = pd.DataFrame(
         data=[
-            ['house', 'TEK01', 'lighting', 2011, 0.6, 2015],
-            ['kindergarten', 'TEK01', 'lighting', 2012, 0.6, 2016]
+            ['house', 'TEK01', 'lighting', 'yearly_reduction', 2011, 0.6, 2015],
+            ['kindergarten', 'TEK01', 'lighting', 'noop', 2012, 0.6, 2016]
         ],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'improvement_at_end_year', 'end_year'])
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'value', 'end_year'])
 
-    calculate_reduction_policy(policy_improvement=p_i_df, all_things=all_things)
+    result = calculate_reduction_policy(policy_improvement=p_i_df, all_things=all_things)
+
+    assert result is not None
+    assert 'reduction_policy' in result.columns
+    assert (result.reduction_policy == 1.0).all()
 
 
 def test_calculate_reduction_policy_handle_missing_policy_improvement():
@@ -78,9 +112,9 @@ def test_calculate_reduction_policy_handle_missing_policy_improvement():
 
     p_i_df = pd.DataFrame(
         data=[
-            ['kindergarten', 'TEK01', 'lighting', 2012, 0.6, 2016]
+            ['kindergarten', 'TEK01', 'lighting', 'improvement_at_end_year', 2012, 0.6, 2016]
         ],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'improvement_at_end_year', 'end_year'])
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'improvement_at_end_year', 'end_year'])
 
     df = calculate_reduction_policy(policy_improvement=p_i_df, all_things=all_things)
     df = df.set_index(['building_category', 'building_code', 'purpose', 'year'])
@@ -106,9 +140,9 @@ def test_calculate_reduction_policy_return_expected_columns():
 
     p_i_df = pd.DataFrame(
         data=[
-            ['house', 'TEK01', 'lighting', 2011, 0.6, 2015]
+            ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 2011, 0.6, 2015]
         ],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'improvement_at_end_year', 'end_year'])
+        columns=['building_category', 'building_code', 'purpose', 'start_year', 'function', 'improvement_at_end_year', 'end_year'])
 
     df = calculate_reduction_policy(policy_improvement=p_i_df, all_things=all_things)
 
@@ -125,10 +159,10 @@ def test_calculate_reduction_policy_works_with_multiple_periods():
 
     p_i_df = pd.DataFrame(
         data=[
-            ['house', 'TEK01', 'lighting', 2011, 0.6, 2015],
-            ['house', 'TEK01', 'lighting', 2017, 0.8, 2020]
+            ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 2011, 0.6, 2015],
+            ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 2017, 0.8, 2020]
         ],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'improvement_at_end_year', 'end_year'])
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'improvement_at_end_year', 'end_year'])
 
     df = calculate_reduction_policy(policy_improvement=p_i_df, all_things=all_things)
     df = df.set_index(['building_category', 'building_code', 'purpose', 'year'])
@@ -150,20 +184,29 @@ def test_calculate_reduction_with_policy_improvement():
     period = YearRange(2011, 2017)
     dm = DatabaseManager()
 
-    dm.get_energy_need_yearly_improvements = Mock(return_value=pd.DataFrame(
-        data=[['house', 'TEK01', 'heating_rv', 0.1, period.start, period.end]],
-        columns=['building_category', 'building_code', 'purpose', 'yearly_efficiency_improvement', 'start_year',
-                 'end_year']))
+    dm.get_energy_need_yearly_improvements = Mock(
+        return_value=pd.DataFrame(
+            data=[
+                ['house', 'TEK01', 'heating_rv', 'yearly_reduction', 0.1, period.start, period.end],
+                ['house', 'TEK01', 'lighting', 'improvement_at_end_year',  0.9, 2011, 2014],
+            ],
+            columns=['building_category', 'building_code', 'purpose', 'function', 'value', 'start_year', 'end_year'],
+        )
+    )
 
     policy_improvement = pd.DataFrame(
-        data=[
-            ['house', 'TEK01', 'lighting', 2011, 0.9, 2014],
-        ],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'improvement_at_end_year', 'end_year'])
+        data=[],
+        columns=[
+            'building_category',
+            'building_code',
+            'purpose',
+            'function',
+            'start_year',
+            'value',
+            'end_year',
+    ])
 
     dm.get_energy_need_policy_improvement = Mock(return_value=policy_improvement)
-
-    # pd.DataFrame( data=[['house', 'TEK01', 'lighting', y, factor] for y, factor in zip(range(2011, 2015), [1., .7, .4, .1])], columns=['building_category', 'building_code', 'purpose', 'year', 'policy_improvement_factor'])
 
     dm.get_energy_req_reduction_per_condition = Mock(return_value=pd.DataFrame(
         data=[['house', 'TEK01', 'heating_rv', 'original_condition', 0.0]],
@@ -181,8 +224,7 @@ def test_calculate_reduction_with_policy_improvement():
 
     df = energy_need_improvements_kwh_m2(energy_need_original_condition=erq_oc,
                                          reduction_per_condition=dm.get_energy_req_reduction_per_condition(),
-                                         policy_improvement=dm.get_energy_need_policy_improvement(),
-                                         yearly_improvement=dm.get_energy_need_yearly_improvements(),
+                                         improvements=dm.get_energy_need_yearly_improvements(),
                                          df_years=make_df_building_category_code_purpose_yearly(period=period,
                                                                                                 building_category=buildings,
                                                                                                 building_code=building_code_list,
@@ -216,13 +258,13 @@ def test_calculate_yearly_reduction_raise_value_error_on_missing_columns(energy_
     calculate_reduction_yearly should check validity of its parameters.
     """
     yearly_efficiency_improvement = pd.DataFrame(
-        data=[['house', 'TEK01', 'lighting', energy_need.period.start, 0.1, energy_need.period.end],
-              ['house', 'TEK01', 'electrical_equipment', energy_need.period.start + 1, 0.05,
+        data=[['house', 'TEK01', 'lighting', 'yearly_reduction', energy_need.period.start, 0.1, energy_need.period.end],
+              ['house', 'TEK01', 'electrical_equipment', 'yearly_reduction', energy_need.period.start + 1, 0.05,
                energy_need.period.end - 1], ],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'yearly_efficiency_improvement',
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'value',
                  'end_year'])
 
-    for column in ['yearly_efficiency_improvement', 'start_year', 'end_year']:
+    for column in ['value', 'start_year', 'end_year']:
         with pytest.raises(ValueError):
             calculate_reduction_yearly(df_years=energy_need.period.to_dataframe(),
                                        yearly_improvement=yearly_efficiency_improvement.drop(columns=[column]))
@@ -232,23 +274,65 @@ def test_calculate_yearly_reduction_raise_value_error_on_missing_columns(energy_
                                    yearly_improvement=yearly_efficiency_improvement)
 
 
-def test_calculate_yearly_reduction_adds_column_reduction_yearly(energy_need):
+def test_calculate_yearly_reduction_adds_factor_columns(energy_need):
     """
-    calculate_reduction_yearly add column reduction_yearly and no others
+    calculate_reduction_yearly add column factor_yearly_reduction_1, factor_yearly_reduction_2 and no others
     """
     yearly_efficiency_improvement = pd.DataFrame(
-        data=[['house', 'TEK01', 'lighting', energy_need.period.start, 0.1, energy_need.period.end],
-              ['house', 'TEK01', 'electrical_equipment', energy_need.period.start + 1, 0.05,
+        data=[['house', 'TEK01', 'lighting', 'yearly_reduction', energy_need.period.start, 0.1, energy_need.period.end],
+              ['house', 'TEK01', 'lighting', 'yearly_reduction', energy_need.period.start + 1, 0.05,
                energy_need.period.end - 1], ],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'yearly_efficiency_improvement',
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'yearly_efficiency_improvement',
                  'end_year'])
 
     df = calculate_reduction_yearly(df_years=energy_need.period.to_dataframe(),
                                     yearly_improvement=yearly_efficiency_improvement)
 
-    expected_columns = ['building_category', 'building_code', 'purpose', 'year', 'reduction_yearly']
+    expected_columns = ['building_category', 'building_code', 'purpose', 'year',
+                        'factor_yearly_reduction_1',
+                        'factor_yearly_reduction_2',
+                        'reduction_yearly', ]
 
     assert df.columns.tolist() == expected_columns
+
+
+def test_calculate_yearly_reduction_adds_column_reduction_yearly(energy_need):
+    """
+    calculate_reduction_yearly add column reduction_yearly and no others
+    """
+    yearly_efficiency_improvement = pd.DataFrame(
+        data=[['house', 'TEK01', 'lighting', 'yearly_reduction', energy_need.period.start, 0.1, energy_need.period.end],
+              ['house', 'TEK01', 'electrical_equipment', 'yearly_reduction', energy_need.period.start + 1, 0.05,
+               energy_need.period.end - 1], ],
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'yearly_efficiency_improvement',
+                 'end_year'])
+
+    df = calculate_reduction_yearly(df_years=energy_need.period.to_dataframe(),
+                                    yearly_improvement=yearly_efficiency_improvement)
+
+    expected_columns = ['building_category', 'building_code', 'purpose', 'year', 'factor_yearly_reduction_1', 'reduction_yearly']
+
+    assert df.columns.tolist() == expected_columns
+
+
+def test_calculate_yearly_reduction_with_value():
+    """
+    reduction_yearly starts on start_year and ends in end_year
+    reduction_yearly replace nan values with 1.0 before start_year and by ffill after end_year
+
+    """
+    period = YearRange(2010, 2022)
+    yearly_efficiency_improvement = pd.DataFrame(
+        data=[
+            ['house', 'TEK01', 'electrical_equipment', 'yearly_reduction', 2012, 2020, 0.05, 0.1],
+        ],
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year', 'value', 'yearly_efficiency_improvement'],
+    )
+    expected_error_message = 'The columns "value" and "yearly_efficiency_improvement" are mutually exclusive. Please provide only value.'
+    with pytest.raises(ValueError, match=expected_error_message):
+        calculate_reduction_yearly(df_years=period.to_dataframe(), yearly_improvement=yearly_efficiency_improvement)
+
+
 
 
 def test_calculate_yearly_reduction():
@@ -262,10 +346,11 @@ def test_calculate_yearly_reduction():
 
     yearly_efficiency_improvement = pd.DataFrame(
         data=[
-            ['house', 'TEK01', 'lighting', 2011, 0.1, period.end],
-            ['house', 'TEK01', 'electrical_equipment', 2012, 0.05, 2020],
+            ['house', 'TEK01', 'lighting', 'yearly_reduction', 2011, 0.1, 2015],
+            ['house', 'TEK01', 'lighting', 'yearly_reduction', 2016, 0.1, period.end],
+            ['house', 'TEK01', 'electrical_equipment', 'yearly_reduction', 2012, 0.05, 2020],
         ],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'yearly_efficiency_improvement',
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'yearly_efficiency_improvement',
                  'end_year'])
 
     df = calculate_reduction_yearly(df_years=period.to_dataframe(), yearly_improvement=yearly_efficiency_improvement)
@@ -293,6 +378,40 @@ def test_calculate_yearly_reduction():
     pd.testing.assert_series_equal(house_el_eq.reduction_yearly, house_el_expected)
 
 
+
+def test_calculate_yearly_reduction_ignore_unknown_function_values():
+    """
+    reduction_yearly starts on start_year and ends in end_year
+    reduction_yearly replace nan values with 1.0 before start_year and by ffill after end_year
+
+    """
+    period = YearRange(2010, 2022)
+    dm = DatabaseManager()
+
+    yearly_efficiency_improvement = pd.DataFrame(
+        data=[
+            ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 2016, 0.5, period.end],
+            ['house', 'TEK01', 'lighting', 'yearly_reduction', 2011, 0.01, 2020],
+            ['house', 'TEK01', 'lighting', 'unknown', 2012, 0.05, 2020],
+        ],
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'yearly_efficiency_improvement',
+                 'end_year'])
+
+    result = calculate_reduction_yearly(df_years=period.to_dataframe(), yearly_improvement=yearly_efficiency_improvement).set_index(['year'])
+
+
+
+    expected = pd.Series(
+        data={2010: 1.0, 2011: 0.99, 2012: 0.9801, 2013: 0.970299, 2014: 0.96059601, 2015: 0.9509900498999999,
+              2016: 0.941480149401, 2017: 0.9320653479069899, 2018: 0.9227446944279201, 2019: 0.9135172474836408,
+              2020: 0.9043820750088044, 2021: 0.9043820750088044, 2022: 0.9043820750088044},
+        name='reduction_yearly',
+        index=period.to_index())
+
+    pd.testing.assert_series_equal(result.factor_yearly_reduction_1, expected, check_names=False)
+    pd.testing.assert_series_equal(result.reduction_yearly, expected)
+
+
 def test_calculate_reduction_with_yearly_reduction():
     """
     Test energy_need_improvements_kwh_m2 with yearly reduction and policy improvement
@@ -301,17 +420,20 @@ def test_calculate_reduction_with_yearly_reduction():
     period = YearRange(2010, 2022)
     dm = DatabaseManager()
 
-    dm.get_energy_need_yearly_improvements = Mock(return_value=pd.DataFrame(
-        data=[
-            ['house', 'TEK01', 'lighting', period.start, 0.1, period.end],
-            ['house', 'TEK01', 'electrical_equipment', period.start, 0.05, period.end]
-        ],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'yearly_efficiency_improvement',
-                 'end_year']))
+    dm.get_energy_need_yearly_improvements = Mock(
+        return_value=pd.DataFrame(
+            data=[
+                ['house', 'TEK01', 'lighting', 'yearly_reduction', period.start, 0.1, period.end],
+                ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 2011, 0.6, 2014],
+                ['house', 'TEK01', 'electrical_equipment', 'yearly_reduction', period.start, 0.05, period.end],
+            ],
+            columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'value', 'end_year'],
+        )
+    )
 
     dm.get_energy_need_policy_improvement = Mock(return_value=pd.DataFrame(
-        data=[['house', 'TEK01', 'lighting', 2011, 0.6, 2014]],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'improvement_at_end_year', 'end_year']))
+        data=[],
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'improvement_at_end_year', 'end_year']))
 
     dm.get_energy_req_reduction_per_condition = Mock(return_value=pd.DataFrame(
         data=[['house', 'TEK01', 'heating_rv', 'original_condition', 0.0]],
@@ -332,8 +454,7 @@ def test_calculate_reduction_with_yearly_reduction():
 
     df = energy_need_improvements_kwh_m2(energy_need_original_condition=erq_oc,
                                          reduction_per_condition=dm.get_energy_req_reduction_per_condition(),
-                                         policy_improvement=dm.get_energy_need_policy_improvement(),
-                                         yearly_improvement=dm.get_energy_need_yearly_improvements(),
+                                         improvements=dm.get_energy_need_yearly_improvements(),
                                          df_years=make_df_building_category_code_purpose_yearly(period=period,
                                                                                                 building_category=buildings,
                                                                                                 building_code=building_code_list,
@@ -366,17 +487,20 @@ def test_calculate_reduction_with_yearly_reduction():
 def test_calculate_reduction_with_yearly_reduction_with_year():
     period = YearRange(2010, 2022)
     dm = DatabaseManager()
-    dm.get_energy_need_yearly_improvements = Mock(return_value=pd.DataFrame(
-        data=[
-            ['house', 'TEK01', 'lighting', 0.1, period.subset(11).start, period.end],
-            ['house', 'TEK01', 'electrical_equipment', 0.1, period.start + 1, period.end],
-        ],
-        columns=['building_category', 'building_code', 'purpose', 'yearly_efficiency_improvement', 'start_year',
-                 'end_year']))
+    dm.get_energy_need_yearly_improvements = Mock(
+        return_value=pd.DataFrame(
+            data=[
+                ['house', 'TEK01', 'lighting', 'yearly_reduction', 0.1, period.subset(11).start, period.end],
+                ['house', 'TEK01', 'electrical_equipment', 'yearly_reduction', 0.1, period.start + 1, period.end],
+                ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 0.6, 2010, 2020],
+            ],
+            columns=['building_category', 'building_code', 'purpose', 'function', 'value', 'start_year', 'end_year'],
+        )
+    )
 
     dm.get_energy_need_policy_improvement = Mock(return_value=pd.DataFrame(
-        data=[['house', 'TEK01', 'lighting', 2010, 2020, 0.6]],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'end_year',
+        data=[],
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year',
                  'improvement_at_end_year']))
 
     dm.get_energy_req_reduction_per_condition = Mock(return_value=pd.DataFrame(
@@ -396,8 +520,7 @@ def test_calculate_reduction_with_yearly_reduction_with_year():
 
     df = energy_need_improvements_kwh_m2(energy_need_original_condition=erq_oc,
                                          reduction_per_condition=dm.get_energy_req_reduction_per_condition(),
-                                         policy_improvement=dm.get_energy_need_policy_improvement(),
-                                         yearly_improvement=dm.get_energy_need_yearly_improvements(),
+                                         improvements=dm.get_energy_need_yearly_improvements(),
                                          df_years=make_df_building_category_code_purpose_yearly(period=period,
                                                                                                 building_category=buildings,
                                                                                                 building_code=building_code_list,
@@ -429,13 +552,16 @@ def test_calculate_reduction_by_condition():
     dm = DatabaseManager()
 
     dm.get_energy_need_yearly_improvements = Mock(
-        return_value=pd.DataFrame(data=[['house', 'TEK01', EnergyPurpose.ELECTRICAL_EQUIPMENT, 0.1, 2020, 2025]],
-                                  columns=['building_category', 'building_code', 'purpose',
-                                           'yearly_efficiency_improvement', 'start_year', 'end_year']))
+        return_value=pd.DataFrame(
+            data=[
+                ['house', 'TEK01', EnergyPurpose.ELECTRICAL_EQUIPMENT, 'yearly_reduction', 0.1, 2020, 2025],
+                ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 0.1, 2020, 2024],
+            ],
+            columns=['building_category', 'building_code', 'purpose', 'function', 'value', 'start_year', 'end_year']))
 
     dm.get_energy_need_policy_improvement = Mock(
-        return_value=pd.DataFrame(data=[['house', 'TEK01', 'lighting', 2020, 2024, 0.1]],
-                                  columns=['building_category', 'building_code', 'purpose', 'start_year', 'end_year',
+        return_value=pd.DataFrame(data=[],
+                                  columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year',
                                            'improvement_at_end_year']))
 
     building_code_list = ['TEK01']
@@ -459,8 +585,7 @@ def test_calculate_reduction_by_condition():
 
     df = energy_need_improvements_kwh_m2(energy_need_original_condition=erq_oc,
                                          reduction_per_condition=dm.get_energy_req_reduction_per_condition(),
-                                         policy_improvement=dm.get_energy_need_policy_improvement(),
-                                         yearly_improvement=dm.get_energy_need_yearly_improvements(),
+                                         improvements=dm.get_energy_need_yearly_improvements(),
                                          df_years=make_df_building_category_code_purpose_yearly(period=period,
                                                                                                 building_category=buildings,
                                                                                                 building_code=building_code_list,
@@ -489,13 +614,18 @@ def test_calculate_reduction_by_behavior():
     dm = DatabaseManager()
 
     dm.get_energy_need_yearly_improvements = Mock(
-        return_value=pd.DataFrame(data=[['house', 'TEK01', EnergyPurpose.ELECTRICAL_EQUIPMENT, 0.1, 2021, 2025]],
-                                  columns=['building_category', 'building_code', 'purpose',
-                                           'yearly_efficiency_improvement', 'start_year', 'end_year']))
+        return_value=pd.DataFrame(
+            data=[
+                ['house', 'TEK01', EnergyPurpose.ELECTRICAL_EQUIPMENT, 'yearly_reduction', 0.1, 2021, 2025],
+                ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 0.1, 2020, 2024],
+            ],
+            columns=['building_category', 'building_code', 'purpose', 'function', 'value', 'start_year', 'end_year',],
+        )
+    )
 
     dm.get_energy_need_policy_improvement = Mock(
-        return_value=pd.DataFrame(data=[['house', 'TEK01', 'lighting', 2020, 2024, 0.1]],
-                                  columns=['building_category', 'building_code', 'purpose', 'start_year', 'end_year',
+        return_value=pd.DataFrame(data=[],
+                                  columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year',
                                            'improvement_at_end_year']))
 
     building_code_list = ['TEK01']
@@ -516,8 +646,7 @@ def test_calculate_reduction_by_behavior():
 
     df = energy_need_improvements_kwh_m2(energy_need_original_condition=erq_oc,
                                          reduction_per_condition=dm.get_energy_req_reduction_per_condition(),
-                                         policy_improvement=dm.get_energy_need_policy_improvement(),
-                                         yearly_improvement=dm.get_energy_need_yearly_improvements(),
+                                         improvements=dm.get_energy_need_yearly_improvements(),
                                          df_years=make_df_building_category_code_purpose_yearly(period=period,
                                                                                                 building_category=buildings,
                                                                                                 building_code=building_code_list,
@@ -538,6 +667,76 @@ def test_calculate_reduction_by_behavior():
     assert len(result) == len(expected)
     pd.testing.assert_frame_equal(result, expected)
 
+@dataclass
+class EnergyRequirementParameters:
+    reduction_per_condition: pd.DataFrame
+    energy_need_original_condition: pd.DataFrame
+    improvements: pd.DataFrame
+    policy_improvement: pd.DataFrame
+    df_years: pd.DataFrame
+
+@pytest.fixture
+def energy_requirement_parameters() -> EnergyRequirementParameters:
+    reduction_per_condition = pd.DataFrame(
+        [['house', 'TEK01', 'heating_rv', BuildingCondition.ORIGINAL_CONDITION, 0.0], ['house', 'TEK01', 'heating_rv', BuildingCondition.RENOVATION, 0.3]],
+        columns=['building_category', 'building_code', 'purpose', 'building_condition', 'reduction_share'],
+    )
+    energy_need_original_condition = pd.DataFrame(
+        data=[
+            ['house', 'TEK01', EnergyPurpose.HEATING_RV, 200.0, 1.0],
+            ['house', 'TEK01', EnergyPurpose.HEATING_DHW, 100.0, 0.8],
+            ['house', 'TEK01', EnergyPurpose.ELECTRICAL_EQUIPMENT, 50.0, 0.6],
+            ['house', 'TEK01', EnergyPurpose.LIGHTING, 100.0, 0.5],
+        ],
+        columns=['building_category', 'building_code', 'purpose', 'kwh_m2', 'behaviour_factor'],
+    )
+    yearly_improvement = pd.DataFrame(
+        data=[
+            ['house', 'TEK01', EnergyPurpose.ELECTRICAL_EQUIPMENT, 'yearly_reduction', 2021, 2025, 0.2],
+            ['house', 'TEK01', EnergyPurpose.LIGHTING, 'yearly_reduction', 2024, 2025, 0.1],
+        ],
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year', 'value'],
+    )
+    policy_improvement = pd.DataFrame(
+            data=[['house', 'TEK01', EnergyPurpose.LIGHTING, 'improvement_at_end_year', 2021, 2023, 0.5]],
+            columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year', 'improvement_at_end_year'],
+        )
+    df_years = make_df_building_category_code_purpose_yearly(
+        period=YearRange(2020, 2025),
+        building_category=pd.DataFrame(data=[BuildingCategory.HOUSE], columns=['building_category']),
+        building_code=pd.DataFrame(data=['TEK01'], columns=['building_code']),
+        purpose=pd.DataFrame(
+            data=[EnergyPurpose.HEATING_RV, EnergyPurpose.HEATING_DHW, EnergyPurpose.ELECTRICAL_EQUIPMENT, EnergyPurpose.LIGHTING], columns=['purpose']
+        ),
+    )
+    return EnergyRequirementParameters(
+        reduction_per_condition=reduction_per_condition,
+        energy_need_original_condition=energy_need_original_condition,
+        improvements=yearly_improvement,
+        policy_improvement=policy_improvement,
+        df_years=df_years,
+    )
+
+@pytest.mark.parametrize(('replace_parameter', 'with_value', 'error_message',), [
+    pytest.param('improvements', None, r"improvements must be a DataFrame. Was None."),
+    pytest.param('improvements', YearRange(2020, 2025), r"improvements must be a DataFrame. Was YearRange."),
+    pytest.param('df_years', None, r"df_years must be a DataFrame. Was None."),
+    pytest.param('df_years', YearRange(2020, 2025), r"df_years must be a DataFrame. Was YearRange."),
+    pytest.param('energy_need_original_condition', None, r"energy_need_original_condition must be a DataFrame. Was None."),
+    pytest.param('energy_need_original_condition', YearRange(2020, 2025), r"energy_need_original_condition must be a DataFrame. Was YearRange."),
+    pytest.param('reduction_per_condition', None, r"reduction_per_condition must be a DataFrame. Was None."),
+    pytest.param('reduction_per_condition', YearRange(2020, 2025), r"reduction_per_condition must be a DataFrame. Was YearRange."),
+])
+def test_calculate_energy_requirements_raise_value_error(energy_requirement_parameters, replace_parameter, with_value, error_message):
+    o_c = with_value if replace_parameter == 'energy_need_original_condition' else energy_requirement_parameters.energy_need_original_condition
+    r_c = with_value if replace_parameter == 'reduction_per_condition' else energy_requirement_parameters.reduction_per_condition
+    y_i = with_value if replace_parameter == 'improvements' else energy_requirement_parameters.improvements
+    d_y = with_value if replace_parameter == 'df_years' else energy_requirement_parameters.df_years
+
+    with pytest.raises(ValueError, match=error_message):
+        energy_need_improvements_kwh_m2(energy_need_original_condition=o_c, reduction_per_condition=r_c,
+                                        improvements=y_i, df_years=d_y)
+
 
 def test_calculate_energy_requirements():
     period = YearRange(2020, 2025)
@@ -553,16 +752,18 @@ def test_calculate_energy_requirements():
 
     yearly_improvement = pd.DataFrame(
         data=[
-            ['house', 'TEK01', EnergyPurpose.ELECTRICAL_EQUIPMENT, 2021, 2025, 0.2],
-            ['house', 'TEK01', EnergyPurpose.LIGHTING, 2024, 2025, 0.1]],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'end_year',
-                 'yearly_efficiency_improvement'])
+            ['house', 'TEK01', EnergyPurpose.ELECTRICAL_EQUIPMENT, 'yearly_reduction', 2021, 2025, 0.2],
+            ['house', 'TEK01', EnergyPurpose.LIGHTING, 'yearly_reduction', 2024, 2025, 0.1],
+            ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 2021, 2023, 0.5],
+        ],
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year', 'value'],
+    )
 
     dm.get_energy_need_yearly_improvements = Mock(return_value=yearly_improvement)
 
     dm.get_energy_need_policy_improvement = Mock(
-        return_value=pd.DataFrame(data=[['house', 'TEK01', 'lighting', 2021, 2023, 0.5]],
-                                  columns=['building_category', 'building_code', 'purpose', 'start_year', 'end_year',
+        return_value=pd.DataFrame(data=[],
+                                  columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year',
                                            'improvement_at_end_year']))
 
     building_code_list = ['TEK01']
@@ -582,14 +783,13 @@ def test_calculate_energy_requirements():
               ],
         columns=['building_category', 'building_code', 'purpose', 'building_condition', 'reduction_share']))
 
-    df = energy_need_improvements_kwh_m2(
-        energy_need_original_condition=energy_requirements_original_condition,
-        reduction_per_condition=dm.get_energy_req_reduction_per_condition(),
-        policy_improvement=dm.get_energy_need_policy_improvement(),
-        yearly_improvement=dm.get_energy_need_yearly_improvements(),
-        df_years=make_df_building_category_code_purpose_yearly(period=period, building_category=buildings,
-                                                               building_code=building_code_list,
-                                                               purpose=purpose))
+    df = energy_need_improvements_kwh_m2(energy_need_original_condition=energy_requirements_original_condition,
+                                         reduction_per_condition=dm.get_energy_req_reduction_per_condition(),
+                                         improvements=dm.get_energy_need_yearly_improvements(),
+                                         df_years=make_df_building_category_code_purpose_yearly(period=period,
+                                                                                                building_category=buildings,
+                                                                                                building_code=building_code_list,
+                                                                                                purpose=purpose))
 
     assert len(df) == 96
 
@@ -652,21 +852,21 @@ def test_calculate_energy_requirements_with_multiple_building_codes():
 
     yearly_improvements = pd.DataFrame(
         data=[
-            ['house', 'TEK01', EnergyPurpose.ELECTRICAL_EQUIPMENT, 2021, 2025, 0.01],
-            ['house', 'TEK02', EnergyPurpose.ELECTRICAL_EQUIPMENT, 2021, 2025, 0.02],
-            ['house', 'TEK01', EnergyPurpose.LIGHTING, 2024, 2025, 0.1],
-            ['house', 'TEK02', EnergyPurpose.LIGHTING, 2024, 2025, 0.2]],
-        columns=['building_category', 'building_code', 'purpose', 'start_year', 'end_year',
-                 'yearly_efficiency_improvement'])
+            ['house', 'TEK01', EnergyPurpose.ELECTRICAL_EQUIPMENT, 'yearly_reduction', 2021, 2025, 0.01],
+            ['house', 'TEK02', EnergyPurpose.ELECTRICAL_EQUIPMENT, 'yearly_reduction', 2021, 2025, 0.02],
+            ['house', 'TEK01', EnergyPurpose.LIGHTING, 'yearly_reduction', 2024, 2025, 0.1],
+            ['house', 'TEK02', EnergyPurpose.LIGHTING, 'yearly_reduction', 2024, 2025, 0.2],
+            ['house', 'TEK01', 'lighting', 'improvement_at_end_year', 2021, 2023, 0.5],
+            ['house', 'TEK02', 'lighting', 'improvement_at_end_year', 2021, 2023, 0.5],
+        ],
+        columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year', 'value'],
+    )
 
     dm.get_energy_need_yearly_improvements = Mock(return_value=yearly_improvements)
 
     dm.get_energy_need_policy_improvement = Mock(
-        return_value=pd.DataFrame(data=[
-            ['house', 'TEK01', 'lighting', 2021, 2023, 0.5],
-            ['house', 'TEK02', 'lighting', 2021, 2023, 0.5]
-        ],
-            columns=['building_category', 'building_code', 'purpose', 'start_year', 'end_year',
+        return_value=pd.DataFrame(data=[],
+            columns=['building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year',
                      'improvement_at_end_year']))
 
     building_code_list = ['TEK01', 'TEK02']
@@ -692,8 +892,7 @@ def test_calculate_energy_requirements_with_multiple_building_codes():
 
     df = energy_need_improvements_kwh_m2(energy_need_original_condition=erq_oc,
                                          reduction_per_condition=dm.get_energy_req_reduction_per_condition(),
-                                         policy_improvement=dm.get_energy_need_policy_improvement(),
-                                         yearly_improvement=dm.get_energy_need_yearly_improvements(),
+                                         improvements=dm.get_energy_need_yearly_improvements(),
                                          df_years=make_df_building_category_code_purpose_yearly(period=period,
                                                                                                 building_category=buildings,
                                                                                                 building_code=building_code_list,
@@ -743,11 +942,11 @@ def test_make_df_building_category_code_purpose_yearly(skip_parameter):
 
     res = make_df_building_category_code_purpose_yearly(expected_years, **parameters)
 
-    assert res.building_category.unique() == pytest.approx(expected_building_category)
-    assert res.building_code.unique() == pytest.approx(expected_building_code)
-    assert res.purpose.unique() == pytest.approx(expected_purpose)
-    assert res.building_condition.unique() == pytest.approx(expected_condition)
-    assert res.year.unique() == pytest.approx(expected_years)
+    assert (res.building_category.unique() == expected_building_category).all()
+    assert (res.building_code.unique() == expected_building_code).all()
+    assert (res.purpose.unique() == expected_purpose).all()
+    assert (res.building_condition.unique() == expected_condition).all()
+    assert (res.year.unique() == expected_years).all()
 
     assert len(res) == expected_row_count
 

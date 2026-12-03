@@ -7,12 +7,11 @@ from functools import wraps
 import pandas as pd
 
 from ebm.areaforecast.s_curve import calculate_s_curves
-from ebm.heating_system_forecast import HeatingSystemsForecast
+from ebm.cmd.helpers import load_environment_from_dotenv, configure_loglevel
 from ebm.holiday_home_energy import HolidayHomeEnergy
 from ebm.model.area import calculate_all_area
 from ebm.model.data_classes import YearRange
 from ebm.model.database_manager import DatabaseManager
-from ebm.model.dataframemodels import PolicyImprovement, YearlyReduction
 from ebm.model.energy_requirement import energy_need_improvements
 from ebm.model.file_handler import FileHandler
 
@@ -51,12 +50,12 @@ def calculate_s_curves_by_condition(
     scurve_parameters: pd.DataFrame | pathlib.Path | None = None,
     **kwargs: pd.DataFrame|pd.Series,
 ) -> pd.DataFrame:
-    dm = DatabaseManager(FileHandler(directory=input_directory))
 
     if not isinstance(years, YearRange) and not isinstance(years, tuple):
         raise TypeError('Expected type YearRange or tuple[int, int] for years')
-
     years = YearRange(*years) if isinstance(years, tuple) else years
+    dm = DatabaseManager(FileHandler(directory=input_directory), years=years)
+    
     scurve_parameters = scurve_parameters if scurve_parameters else dm.get_scurve_params()
     building_code_parameters = dm.get_building_codes() if not isinstance(building_code_parameters, pd.DataFrame) else building_code_parameters
     s_curves_by_condition = calculate_s_curves(scurve_parameters, building_code_parameters, years, **kwargs)
@@ -192,11 +191,12 @@ def calculate_area_forecast(
     performing the area forecast.
 
     """
+    years = YearRange(*years) if isinstance(years, tuple) else years
     input_directory = input_directory if isinstance(input_directory, pathlib.Path) else pathlib.Path(os.environ.get('EBM_INPUT_DIRECTORY', 'input'))
-    dm = DatabaseManager(FileHandler(directory=input_directory))
+    dm = DatabaseManager(FileHandler(directory=input_directory), years=years)
+
     if not isinstance(years, YearRange) and not isinstance(years, tuple):
         raise TypeError('Expected type YearRange or tuple[int, int] for years')
-    years = YearRange(*years) if isinstance(years, tuple) else years
 
     if not isinstance(area_parameters, pd.DataFrame):
         area_parameters = dm.get_area_parameters()
@@ -211,12 +211,12 @@ def calculate_area_forecast(
     if not isinstance(area_per_person, pd.DataFrame):
         area_per_person = dm.get_area_per_person()
     if not isinstance(area_new_residential_buildings, pd.DataFrame):
-        area_new_residential_buildings = dm.get_area_new_residential_buildings()
+        area_new_residential_buildings = dm.get_observed_construction()
 
     if not isinstance(population_forecast, pd.DataFrame):
         population_forecast = dm.get_construction_population()
     if not isinstance(new_buildings_residential, pd.DataFrame):
-        new_buildings_residential = dm.get_new_buildings_category_share()
+        new_buildings_residential = dm.get_building_category_share2()
 
     df = calculate_all_area(area_new_residential_buildings, area_parameters, area_per_person,
                             building_code_parameters, population_forecast, new_buildings_residential,
@@ -303,6 +303,7 @@ def calculate_energy_use(
 
     years = YearRange(*years) if isinstance(years, tuple) else years
     input_directory = input_directory if isinstance(input_directory, pathlib.Path) else pathlib.Path(os.environ.get('EBM_INPUT_DIRECTORY', 'input'))
+    dm = DatabaseManager(FileHandler(directory=input_directory), years=years)
 
     if area_forecast is None:
         area_forecast = calculate_area_forecast(years=years, input_directory=input_directory, **kwargs)
@@ -316,7 +317,9 @@ def calculate_energy_use(
         area_forecast.set_index(['building_category', 'building_code', 'building_condition', 'year']),
     )  # 📌
     heating_systems_parameter = h_s_param.heating_systems_parameter_from_projection(heating_systems_projection)  # 📌
-    energy_use_kwh = e_u.building_group_energy_use_kwh(heating_systems_parameter, total_energy_need)  # 📌
+    building_groups = dm.get_building_category() if 'building_category' not in kwargs else kwargs['building_category']
+
+    energy_use_kwh = e_u.building_group_energy_use_kwh(heating_systems_parameter, total_energy_need, building_groups=building_groups)  # 📌
     return energy_use_kwh
 
 
@@ -368,26 +371,22 @@ def calculate_energy_need(
         raise TypeError('Expected type YearRange or tuple[int, int] for years.')
     years = YearRange(*years) if isinstance(years, tuple) else years
     input_directory = input_directory if isinstance(input_directory, pathlib.Path) else pathlib.Path(os.environ.get('EBM_INPUT_DIRECTORY', 'input'))
-    dm = DatabaseManager(FileHandler(directory=input_directory))
+    dm = DatabaseManager(FileHandler(directory=input_directory), years=years)
 
     energy_need_original_condition = original_condition if original_condition is not None else dm.get_energy_req_original_condition(year_range=years)
     improvement_building_upgrade_csv = improvement_building_upgrade if improvement_building_upgrade is not None else dm.get_energy_req_reduction_per_condition()
 
-    if improvements is not None:
-        energy_need_improvements_policy = PolicyImprovement.from_energy_need_yearly_improvements(improvements)
-    else:
-        energy_need_improvements_policy = dm.get_energy_need_policy_improvement()
+    if improvements is None:
+        improvements = dm.get_energy_need_yearly_improvements()
 
-    if improvements is not None:
-        energy_need_yearly_reduction = YearlyReduction.from_energy_need_yearly_improvements(improvements)
-    else:
-        energy_need_yearly_reduction = dm.get_energy_need_yearly_improvements()
+    if improvements['dupe'].any():
+        #logger.warning('Detected duplicate rows in {filename}', filename=database_manager.file_handler.IMPROVEMENT_BUILDING_UPGRADE)
+        msg = f'Unresolvable duplicate rows detected in {dm.file_handler.IMPROVEMENT_BUILDING_UPGRADE}. Please check the data for duplicates.'
+        raise ValueError(msg)
 
-    energy_need_kwh_m2 =  energy_need_improvements(
-        energy_need_original_condition=energy_need_original_condition,
-        improvement_building_upgrade=improvement_building_upgrade_csv,
-        energy_need_improvements_policy=energy_need_improvements_policy,
-        energy_need_yearly_reduction=energy_need_yearly_reduction)
+    energy_need_kwh_m2 = energy_need_improvements(energy_need_original_condition=energy_need_original_condition,
+                                                  improvement_building_upgrade=improvement_building_upgrade_csv,
+                                                  improvements=improvements, years=years)
 
     return energy_need_kwh_m2.set_index(['building_category', 'building_code', 'purpose', 'building_condition', 'year'])
 
@@ -398,25 +397,30 @@ def calculate_heating_systems(
     heating_system_initial_shares: pd.DataFrame | pathlib.Path | None = None,
     heating_system_initial_forecast: pd.DataFrame | pathlib.Path | None = None,
     heating_system_efficiencies: pd.DataFrame | pathlib.Path | None = None,
+    heating_systems_calibration_factor: pd.DataFrame | pathlib.Path | None = None,
     building_code_parameters: pd.DataFrame | pathlib.Path | None = None,
     input_directory: pathlib.Path | str | None = None,
     **kwargs: pd.DataFrame|pd.Series,
 ) -> pd.DataFrame:
     from ebm.model import heating_systems_parameter as h_s_param  # noqa: PLC0415
+    from ebm.heating_system_forecast import HeatingSystemsForecast  # noqa: PLC0415 (lazy import to break circular dependency)
+    from ebm.energy_consumption import calibrate_heating_systems # noqa: PLC0415
 
     if not isinstance(years, YearRange) and not isinstance(years, tuple):
         raise TypeError('Expected type YearRange or tuple[int, int] for years')
     years = YearRange(*years) if isinstance(years, tuple) else years
     input_directory = input_directory if isinstance(input_directory, pathlib.Path) else pathlib.Path(os.environ.get('EBM_INPUT_DIRECTORY', 'input'))
-    dm = DatabaseManager(FileHandler(directory=input_directory))
+    dm = DatabaseManager(FileHandler(directory=input_directory), years=years)
 
-    shares_start_year = dm.get_heating_systems_shares_start_year() if heating_system_initial_shares is None else heating_system_initial_shares
+    shares_start_year = dm.get_heating_system_initial_shares() if heating_system_initial_shares is None else heating_system_initial_shares
+    heating_systems_calibration_factor = dm.get_calibrate_heating_systems() if heating_systems_calibration_factor is None else heating_systems_calibration_factor
     efficiencies = heating_system_efficiencies if heating_system_efficiencies is not None else dm.get_heating_system_efficiencies()
     projection = heating_system_initial_forecast if heating_system_initial_forecast is not None else dm.get_heating_system_forecast()
     building_code_list = building_code_parameters if building_code_parameters is not None else dm.get_building_code_list()
 
+    calibrated_heating_systems_shares_start_year = calibrate_heating_systems(shares_start_year, heating_systems_calibration_factor)
     hsf = HeatingSystemsForecast(
-        shares_start_year=shares_start_year,
+        shares_start_year=calibrated_heating_systems_shares_start_year,
         efficiencies=efficiencies,
         forecast=projection,
         building_code_list=building_code_list,
@@ -439,7 +443,7 @@ def calculate_holiday_homes(
     if not isinstance(years, YearRange) and not isinstance(years, tuple):
         raise TypeError('Expected type YearRange or tuple[int, int] for years')
     input_directory = input_directory if isinstance(input_directory, pathlib.Path) else pathlib.Path(os.environ.get('EBM_INPUT_DIRECTORY', 'input'))
-    dm = DatabaseManager(FileHandler(directory=input_directory))
+    dm = DatabaseManager(FileHandler(directory=input_directory), years=years)
     population_forecast = population_forecast if population_forecast is not None else dm.get_construction_population().population
     holiday_home_stock = holiday_home_stock if holiday_home_stock is not None else dm.get_holiday_home_by_year()
 
@@ -494,8 +498,14 @@ def run_model(input_directory: pathlib.Path | str | None=None, model_years: Year
 
 
 def main() -> None:
-    af = calculate_area_forecast(input_directory='kalibrert')
-    er: EbmResult = run_model(model_years=YearRange(2020, 2050), input_directory=pathlib.Path('kalibrert'))
+    load_environment_from_dotenv()
+    configure_loglevel()
+    input_directory = pathlib.Path(os.environ.get('EBM_INPUT_DIRECTORY', 'kalibrert'))
+    start_year = int(os.environ.get('EBM_START_YEAR', 2020))
+    end_year = int(os.environ.get('EBM_END_YEAR', 2050))
+    af = calculate_area_forecast(input_directory=input_directory, years=YearRange(start_year, end_year))
+    
+    er: EbmResult = run_model(model_years=YearRange(start_year, end_year), input_directory=input_directory)
     print(
         af,
         er.energy_use_kwh,

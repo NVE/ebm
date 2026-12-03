@@ -25,30 +25,26 @@ def yearly_reduction(x: pd.DataFrame) -> np.array:
 
 
 def calculate_for_building_category(database_manager: DatabaseManager = None, years=None):
-
+    logger.warning('energy_requirements::calculate_for_building_category is deprecated, use calculate_energy_need instead')
     energy_need_original_condition = database_manager.get_energy_req_original_condition(years)
     improvement_building_upgrade = database_manager.get_energy_req_reduction_per_condition()
-    energy_need_improvements_policy = database_manager.get_energy_need_policy_improvement()
     energy_need_yearly_reduction = database_manager.get_energy_need_yearly_improvements()
 
     return energy_need_improvements(energy_need_original_condition=energy_need_original_condition,
                                     improvement_building_upgrade=improvement_building_upgrade,
-                                    energy_need_improvements_policy=energy_need_improvements_policy,
-                                    energy_need_yearly_reduction=energy_need_yearly_reduction)
+                                    improvements=energy_need_yearly_reduction, years=YearRange(2020, 2050))
 
-def energy_need_improvements(energy_need_original_condition: pd.DataFrame,
-                             improvement_building_upgrade:  pd.DataFrame,
-                             energy_need_improvements_policy: pd.DataFrame,
-                             energy_need_yearly_reduction: pd.DataFrame) -> pd.DataFrame:
+def energy_need_improvements(energy_need_original_condition: pd.DataFrame, improvement_building_upgrade: pd.DataFrame,
+                             improvements: pd.DataFrame, years) -> pd.DataFrame:
     """
     Calculates energy requirements for a single building category
 
     Parameters
     ----------
+    years :
     energy_need_original_condition : pd.DataFrame
     improvement_building_upgrade : pd.DataFrame
-    energy_need_improvements_policy : pd.DataFrame
-    energy_need_yearly_reduction : pd.DataFrame
+    improvements : pd.DataFrame
 
     Returns
     -------
@@ -58,17 +54,18 @@ def energy_need_improvements(energy_need_original_condition: pd.DataFrame,
 
     """
     most_conditions = list(BuildingCondition.existing_conditions())
-    model_years = YearRange(2020, 2050)
 
-    building_codes = gather_building_codes(energy_need_improvements_policy, energy_need_original_condition,
-                                           energy_need_yearly_reduction, improvement_building_upgrade)
+    building_codes = gather_building_codes(energy_need_original_condition,
+                                           improvements, improvement_building_upgrade)
 
-    merged = energy_need_improvements_kwh_m2(
-        energy_need_original_condition=energy_need_original_condition,
-        reduction_per_condition=improvement_building_upgrade,
-        policy_improvement=energy_need_improvements_policy,
-        yearly_improvement=energy_need_yearly_reduction,
-        df_years=make_df_building_category_code_purpose_yearly(model_years, building_condition=most_conditions, building_code=building_codes))
+    df_years = make_df_building_category_code_purpose_yearly(years,
+                                                             building_category=energy_need_original_condition.building_category.unique().tolist(),
+                                                             building_condition=most_conditions,
+                                                             building_code=building_codes)
+
+    merged = energy_need_improvements_kwh_m2(energy_need_original_condition=energy_need_original_condition,
+                                             reduction_per_condition=improvement_building_upgrade,
+                                             improvements=improvements, df_years=df_years)
 
     merged = merged.drop_duplicates(['building_category', 'building_code', 'building_condition', 'year', 'purpose'], keep='first')
 
@@ -80,9 +77,15 @@ def gather_building_codes(*dataframes):
     return building_codes
 
 
-def energy_need_improvements_kwh_m2(energy_need_original_condition: pd.DataFrame,
-                                    reduction_per_condition: pd.DataFrame, policy_improvement: pd.DataFrame,
-                                    yearly_improvement: pd.DataFrame, df_years: pd.DataFrame) -> pd.DataFrame:
+def energy_need_improvements_kwh_m2(energy_need_original_condition: pd.DataFrame, reduction_per_condition: pd.DataFrame,
+                                    improvements: pd.DataFrame, df_years: pd.DataFrame) -> pd.DataFrame:
+    for param in ['improvements', 'df_years', 'energy_need_original_condition', 'reduction_per_condition']:
+        if param not in locals():
+            error_msg = f'Missing required parameter: {param}'
+            raise ValueError(error_msg)
+        if not isinstance(locals()[param], pd.DataFrame):
+            error_message = f'{param} must be a DataFrame. Was {type(locals()[param]).__name__}.'
+            raise ValueError(error_message)
 
     energy_need_original_condition = energy_need_original_condition.copy()
 
@@ -96,21 +99,23 @@ def energy_need_improvements_kwh_m2(energy_need_original_condition: pd.DataFrame
     erq_all_years = df_years.merge(right=energy_need_original_condition, how='left')
     energy_requirements = erq_all_years.drop(columns=['index', 'level_0'], errors='ignore')
 
-    return calculate_energy_reduction(energy_requirements, policy_improvement, reduction_per_condition,
-                                           yearly_improvement)
+    reduction = calculate_energy_reduction(energy_requirements=energy_requirements,
+                                           reduction_per_condition=reduction_per_condition,
+                                           improvements=improvements)
+
+    return reduction
 
 
-def calculate_energy_reduction( energy_requirements: pd.DataFrame, policy_improvement: pd.DataFrame,
-                               reduction_per_condition: pd.DataFrame, yearly_improvement: pd.DataFrame) -> pd.DataFrame:
+def calculate_energy_reduction(energy_requirements: pd.DataFrame, reduction_per_condition: pd.DataFrame,
+                               improvements: pd.DataFrame) -> pd.DataFrame:
     """
     Calculate and combine all reduction factors for energy needs into a single Dataframe.
 
     Parameters
     ----------
     energy_requirements : pd.DataFrame
-    policy_improvement : pd.DataFrame
     reduction_per_condition : pd.DataFrame
-    yearly_improvement : pd.DataFrame
+    improvements : pd.DataFrame
 
     Returns
     -------
@@ -120,8 +125,8 @@ def calculate_energy_reduction( energy_requirements: pd.DataFrame, policy_improv
     condition_factor = energy_requirements.merge(
         right=reduction_condition, on=['building_category', 'building_code', 'building_condition', 'purpose'], how='left')
 
-    reduction_policy = calculate_reduction_policy(policy_improvement, energy_requirements)
-    reduction_yearly = calculate_reduction_yearly(energy_requirements, yearly_improvement)
+    reduction_policy = calculate_reduction_policy(improvements, energy_requirements)
+    reduction_yearly = calculate_reduction_yearly(energy_requirements, improvements)
 
     merged = merge_energy_requirement_reductions(condition_factor, reduction_yearly, reduction_policy)
 
@@ -147,6 +152,46 @@ def merge_energy_requirement_reductions(condition_factor: pd.DataFrame, yearly_i
 
     return merged
 
+def multiply_reduction_yearly(df: pd.DataFrame) -> pd.DataFrame:
+        group_cols = ["building_category", "building_code", "purpose", "year"]
+
+        # Work on a copy
+        df = df.copy()
+        # df['function'] = 'reduction_yearly'
+        # 1. Number factors per group *per function*
+        df["factor_no"] = (
+                df
+                .groupby(group_cols + ["function"])
+                .cumcount()
+                + 1
+        )
+
+        # 2. Build final column names from `function` + number
+        df["factor_col"] = (
+                'factor_' +
+                df["function"]
+                + "_"
+                + df["factor_no"].astype(str)
+        )
+
+        # 3. Pivot to wide format
+        result = (
+            df
+            .pivot(
+                index=group_cols,
+                columns="factor_col",
+                values="reduction_yearly"
+            )
+            .reset_index()
+        )
+        result['reduction_yearly'] = result['factor_yearly_reduction_1']
+        result["reduction_yearly"] = (
+            result
+            .filter(like="factor_")
+            .prod(axis=1)
+        )
+        return result
+
 
 def calculate_reduction_yearly( df_years: pd.DataFrame, yearly_improvement: pd.DataFrame) -> pd.DataFrame:
     """
@@ -161,14 +206,19 @@ def calculate_reduction_yearly( df_years: pd.DataFrame, yearly_improvement: pd.D
     df_years : pd.DataFrame
         DataFrame containing all years for which to calculate factors. Must include column 'year'.
     yearly_improvement : pd.DataFrame
-        DataFrame containing yearly improvement information. Must include columns 'yearly_efficiency_improvement', and 'efficiency_start_year'.
+        DataFrame containing yearly improvement information. Must include columns 'value', 'start_year', and 'end_year'.
 
     Returns
     -------
     pd.DataFrame
         DataFrame with the calculated 'reduction_yearly' column and updated entries.
     """
-    required_in_yearly_improvement = {'yearly_efficiency_improvement', 'start_year', 'end_year'}
+    if 'yearly_efficiency_improvement' in yearly_improvement.columns:
+        if 'value' in yearly_improvement.columns:
+            raise ValueError('The columns "value" and "yearly_efficiency_improvement" are mutually exclusive. Please provide only value.')
+        yearly_improvement = yearly_improvement.rename(columns={'yearly_efficiency_improvement': 'value'})
+
+    required_in_yearly_improvement = {'function', 'value', 'start_year', 'end_year'}
     if not required_in_yearly_improvement.issubset(yearly_improvement.columns):
         logger.debug(f'Got columns {", ".join(yearly_improvement.columns)}')
         missing = required_in_yearly_improvement.difference(yearly_improvement.columns)
@@ -179,11 +229,11 @@ def calculate_reduction_yearly( df_years: pd.DataFrame, yearly_improvement: pd.D
         raise ValueError('df_years does not contain column year')
 
     years = pd.DataFrame(data=[y for y in df_years.year.unique()], columns=['year'])
-
+    yearly_improvement = yearly_improvement.query('function=="yearly_reduction"')
     df = yearly_improvement.merge(right=years, how='cross')
     rows_in_range = df[(df.year >= df.start_year) & (df.year <= df.end_year)].index
 
-    df.loc[rows_in_range, 'yearly_change'] = (1.0 - df.loc[rows_in_range, 'yearly_efficiency_improvement'])
+    df.loc[rows_in_range, 'yearly_change'] = (1.0 - df.loc[rows_in_range, 'value'])
     df.loc[rows_in_range, 'pow'] = (df.loc[rows_in_range, 'year'] - df.loc[rows_in_range, 'start_year']) + 1
     df.loc[rows_in_range, 'reduction_yearly'] =  df.loc[rows_in_range, 'yearly_change'] ** df.loc[rows_in_range, 'pow']
 
@@ -191,7 +241,7 @@ def calculate_reduction_yearly( df_years: pd.DataFrame, yearly_improvement: pd.D
         df[df.start_year > df.year].index, 'reduction_yearly'].fillna(1.0)
     df.loc[:, 'reduction_yearly'] = df.loc[:, 'reduction_yearly'].ffill()
 
-    return df[['building_category', 'building_code', 'purpose', 'year', 'reduction_yearly']]
+    return multiply_reduction_yearly(df[['building_category', 'building_code', 'purpose', 'year', 'function', 'reduction_yearly']])
 
 
 def calculate_reduction_policy( policy_improvement: pd.DataFrame, all_things: pd.DataFrame) -> pd.DataFrame:
@@ -214,6 +264,21 @@ def calculate_reduction_policy( policy_improvement: pd.DataFrame, all_things: pd
     pd.DataFrame
         DataFrame with the calculated 'reduction_policy' column and updated entries.
     """
+    # Preserve backwards compatibility with old column name
+    if 'improvement_at_end_year' in policy_improvement.columns:
+        policy_improvement = policy_improvement.rename(columns={'improvement_at_end_year': 'value'})
+    required_columns_policy_improvements = ('building_category', 'building_code', 'purpose', 'function', 'start_year', 'end_year',)
+    missing_columns = [c for c in required_columns_policy_improvements if c not in policy_improvement.columns]
+    if missing_columns:
+        logger_msg = f'reduction_policy columns: {policy_improvement.columns}'
+        logger.debug(logger_msg)
+        error_msg = (
+            f'DataFrame `policy_improvement` does not contain all required columns. '
+            f'Missing column{"s" if len(missing_columns) != 1 else ""}: {", ".join(missing_columns)}'
+        )
+        raise ValueError(error_msg)
+    policy_improvement = policy_improvement.query('function == "improvement_at_end_year"')
+
     policy_improvement = policy_improvement.sort_values(
         by=['building_category', 'building_code', 'purpose', 'start_year', 'end_year'])
 
@@ -227,7 +292,7 @@ def calculate_reduction_policy( policy_improvement: pd.DataFrame, all_things: pd
     shifted = policy_improvement.shift(1).reset_index()
 
     shifted = shifted.query('building_category==building_category_s & building_code==TEK_s & purpose==purpose_s')
-    shifted['improvement_at_start_year'] = shifted['improvement_at_end_year']
+    shifted['improvement_at_start_year'] = shifted['value']
     shifted = shifted[['building_category', 'building_code', 'purpose', 'start_year', 'end_year', 'improvement_at_start_year']]
 
     start_year_from_previous = shifted
@@ -243,7 +308,7 @@ def calculate_reduction_policy( policy_improvement: pd.DataFrame, all_things: pd
         ['building_category', 'building_code', 'purpose', 'start_year', 'end_year'], drop=True)
     policy_improvement['improvement_at_start_year'] = 1.0-policy_improvement['improvement_at_start_year'].fillna(0.0)
 
-    policy_improvement = policy_improvement[['improvement_at_start_year', 'improvement_at_end_year']].reset_index()
+    policy_improvement = policy_improvement[['improvement_at_start_year', 'value']].reset_index()
 
     df = all_things[['building_category', 'building_code', 'purpose', 'year']].merge(
         right=policy_improvement,
@@ -252,7 +317,7 @@ def calculate_reduction_policy( policy_improvement: pd.DataFrame, all_things: pd
     df['num_values'] = df['end_year'] - df['start_year'] + 1.0
     df['n'] = (df.year - df.start_year).clip(upper=df.num_values-1, lower=0)
 
-    df['step'] = ((1.0-df['improvement_at_end_year']) - df['improvement_at_start_year']) / (df['num_values']-1.0)
+    df['step'] = ((1.0-df['value']) - df['improvement_at_start_year']) / (df['num_values']-1.0)
 
     df['reduction_policy'] = df['improvement_at_start_year'] + (df['n']) * df['step']
     df['reduction_policy'] = df['reduction_policy'].fillna(1.0)
@@ -359,6 +424,7 @@ def make_df_building_category_code_purpose_yearly(period: YearRange | None,
         if isinstance(value, pd.DataFrame):
             return value[column_name]
         if value is None:
+            logger.warning(f'No {column_name} provided, using default values: {default}')
             return default
         return value
 
@@ -385,10 +451,12 @@ def main() -> None:
     logger.remove()
     logger.add(sys.stderr, format=log_format, level='WARNING')
 
-    dm = DatabaseManager(FileHandler(directory='kalibrering'))
+    input_directory = pathlib.Path('input')
+
+    dm = DatabaseManager(FileHandler(directory=input_directory))
 
     logger.error('Calculating')
-    df = calculate_for_building_category(dm, None, None, None, None)
+    df = calculate_for_building_category(dm, None)
     logger.error('Writing to file')
 
     xlsx_filename = make_unique_path(pathlib.Path('output/er.xlsx'))

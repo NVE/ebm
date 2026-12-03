@@ -30,11 +30,11 @@ authors = [
     { name = "Ketil Nordstad", email = "kenord@nve.no" }]
 requires-python = ">= 3.11"
 dependencies = ["loguru",
-    "numpy==2.2.6",
+    "numpy",
     "openpyxl",
-    "pandas==2.2.3",
+    "pandas>=2.2.3",
     "python-dotenv",
-    "pandera==0.20.4",
+    "pandera>=0.20.4",
     "XlsxWriter",
     "pywin32 ; platform_system == 'Windows'",
     "polars==1.31.0",
@@ -61,6 +61,7 @@ packages = [
     'ebm.data.short_analysis_2025',
     'ebm.data.original',
     'ebmgeodist',
+    'ebmgeodist.data',
     'energibruksmodell']
 include-package-data = true
 [project.scripts]
@@ -71,7 +72,10 @@ ebm-calibrate = "ebm.cmd.calibrate_excel_com_io:main"
 version = { attr = "ebm.__version__.version" }
 
 [tool.setuptools.package-data]
-ebm = ["*.csv", "data/**/README.md"]
+"ebm.data.long_analysis_2024" = ["*.csv", "README.md"]
+"ebm.data.short_analysis_2025" = ["*.csv", "README.md"]
+"ebm.data.original" = ["*.csv", "README.md"]
+"ebmgeodist.data" = ["*.xlsx", "*.parquet"]
 [tool.pytest.ini_options]
 pythonpath = "."
 testpaths = ["tests"]

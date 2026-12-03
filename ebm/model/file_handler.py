@@ -2,12 +2,14 @@ import os
 import pathlib
 import shutil
 import typing
+from importlib.resources import files
+from importlib.resources.abc import Traversable
 
 import pandas as pd
 from loguru import logger
 from pandera.errors import SchemaError, SchemaErrors
 
-import ebm.validators as validators
+from ebm import validators
 from ebm.model.defaults import default_calibrate_energy_consumption, default_calibrate_heating_rv
 
 
@@ -19,6 +21,7 @@ class FileHandler:
     # Filenames
     BUILDING_CONDITIONS = 'building_conditions.csv'
     BUILDING_CODE_PARAMS = 'building_code_parameters.csv'
+    BUILDING_CATEGORY = 'building_category.csv'
     S_CURVE = 's_curve.csv'
     POPULATION_FORECAST = 'population_forecast.csv'
     NEW_BUILDINGS_RESIDENTIAL = 'new_buildings_residential.csv'
@@ -39,7 +42,7 @@ class FileHandler:
 
     input_directory: pathlib.Path
 
-    def __init__(self, directory: typing.Union[str, pathlib.Path, None] = None):
+    def __init__(self, directory: str | pathlib.Path | None = None):
         """
         Constructor for FileHandler Object. Sets FileHandler.input_directory.
 
@@ -59,7 +62,8 @@ class FileHandler:
                                self.AREA, self.BEHAVIOUR_FACTOR, self.ENERGY_NEED_ORIGINAL_CONDITION,
                                self.IMPROVEMENT_BUILDING_UPGRADE, self.ENERGY_NEED_YEARLY_IMPROVEMENTS,
                                self.HOLIDAY_HOME_ENERGY_CONSUMPTION, self.HOLIDAY_HOME_STOCK,
-                               self.AREA_PER_PERSON, self.HEATING_SYSTEM_INITIAL_SHARES, self.HEATING_SYSTEM_EFFICIENCIES, self.HEATING_SYSTEM_FORECAST]
+                               self.AREA_PER_PERSON, self.HEATING_SYSTEM_INITIAL_SHARES, self.HEATING_SYSTEM_EFFICIENCIES, self.HEATING_SYSTEM_FORECAST,
+                               self.BUILDING_CATEGORY]
 
     def __repr__(self):
         return f'FileHandler(input_directory="{self.input_directory}")'
@@ -68,7 +72,7 @@ class FileHandler:
         return repr(self)
 
     @staticmethod
-    def default_data_directory() -> pathlib.Path:
+    def default_data_directory() -> Traversable:
         """
         Returns the path for ebm default data. The function is used when content is needed for a new input directory
 
@@ -76,20 +80,16 @@ class FileHandler:
 
         Returns
         -------
-        pathlib.Path
+        importlib.resources.abc.Traversable
 
         See Also
         --------
         create_missing_input_files
         """
-        data_directory = pathlib.Path(__file__).parent.parent / 'data'
-        default_data_directory =  data_directory / 'short_analysis_2025'
+        default_data_directory = files('ebm.data.short_analysis_2025')
         if not default_data_directory.is_dir():
             msg = f'Could not find default data directory {default_data_directory}'
             raise FileNotFoundError(msg)
-        if not default_data_directory.is_dir():
-            msg = f'{default_data_directory} is not a directory'
-            raise NotADirectoryError(msg)
         return default_data_directory
 
     def get_file(self, file_name: str) -> pd.DataFrame:
@@ -125,7 +125,7 @@ class FileHandler:
             logger.exception(ex)
             logger.error(f'Unable to open {file_path}. Permission denied.')
             raise
-        except IOError as ex:
+        except OSError as ex:
             logger.exception(ex)
             logger.error(f'Unable to open {file_path}. Unable to read file.')
             raise
@@ -139,6 +139,17 @@ class FileHandler:
         """
         building_code_params = self.get_file(self.BUILDING_CODE_PARAMS)
         return building_code_params
+
+    def get_building_category(self) -> pd.DataFrame:
+        """
+        Get building category DataFrame.
+
+        Returns:
+        - building_category (pd.DataFrame): DataFrame containing building category data.
+        """
+        building_category = self.get_file(self.BUILDING_CATEGORY)
+        return building_category
+
     
     def get_s_curve(self) -> pd.DataFrame:
         """
@@ -175,7 +186,7 @@ class FileHandler:
         logger.debug(f'{file_path=}')
         return pd.read_csv(file_path, dtype={"household_size": "float64"})
 
-    def get_construction_building_category_share(self) -> pd.DataFrame:
+    def get_new_buildings_residential(self) -> pd.DataFrame:
         """
         Get building category share by year DataFrame from a file.
 
@@ -245,7 +256,9 @@ class FileHandler:
             Dataframe containing yearly efficiency rates (%) for energy requirement improvements,
             per building category, tek and purpose.
         """
-        return self.get_file(self.ENERGY_NEED_YEARLY_IMPROVEMENTS)
+        energy_need_yearly_improvements = self.get_file(self.ENERGY_NEED_YEARLY_IMPROVEMENTS)
+        energy_need_yearly_improvements['lineno'] = range(2, len(energy_need_yearly_improvements) + 2)
+        return energy_need_yearly_improvements
 
     def get_holiday_home_energy_consumption(self) -> pd.DataFrame:
         return self.get_file(self.HOLIDAY_HOME_ENERGY_CONSUMPTION)
@@ -337,7 +350,7 @@ class FileHandler:
         """
         return (pathlib.Path(self.input_directory) / filename).is_file()
 
-    def check_for_missing_files(self) -> typing.List[str]:
+    def check_for_missing_files(self) -> list[str]:
         """
         Returns a list of required files that are not present in self.input_folder
 
@@ -355,7 +368,7 @@ class FileHandler:
         if not self.input_directory.exists():
             msg=f'{self.input_directory.absolute()} not found'
             logger.error(msg)
-            raise FileNotFoundError(f'Input Directory Not Found')
+            raise FileNotFoundError('Input Directory Not Found')
         if not self.input_directory.is_dir():
             raise NotADirectoryError(f'{self.input_directory} is not a directory')
 
@@ -369,7 +382,8 @@ class FileHandler:
         return missing_files
 
 
-    def create_missing_input_files(self, source_directory: (pathlib.Path | None)=None) -> None:
+    def create_missing_input_files(
+            self, source_directory: pathlib.Path | Traversable | None = None) -> None:
         """
         Creates any input files missing in self.input_directory. When source is omitted FileHandler
 
@@ -397,25 +411,30 @@ class FileHandler:
             logger.debug(f'Create input file {file}')
             self.create_input_file(file, source_directory=source)
 
-        readme = source / 'README.md'
+        readme = source.joinpath('README.md')
         if readme.is_file():
             target_readme = self.input_directory / 'README.md'
             if not target_readme.is_file():
-                shutil.copy(readme, target_readme)
+                self._copy_file(readme, target_readme)
                 logger.info(f'Creating missing file  {target_readme}')
 
     def create_input_file(self, file, source_directory=None):
         source_directory = FileHandler.default_data_directory() if not source_directory else source_directory
 
-        source_file = source_directory / file
+        source_file = source_directory.joinpath(file)
         target_file = self.input_directory / file
         if target_file.is_file():
             logger.debug(f'Skipping existing file {target_file}')
         elif not source_file.is_file():
             logger.error(f'Source file {source_file} does not exist!')
         else:
-            shutil.copy(source_file, target_file)
+            self._copy_file(source_file, target_file)
             logger.info( f'Creating missing file  {target_file}')
+
+    @staticmethod
+    def _copy_file(source_file: pathlib.Path | Traversable, target_file: pathlib.Path) -> None:
+        with source_file.open('rb') as source, target_file.open('wb') as target:
+            shutil.copyfileobj(source, target)
 
     def validate_input_files(self):
         """
@@ -432,7 +451,12 @@ class FileHandler:
             validator = getattr(validators, file_to_validate[:-4].lower())
 
             try:
-                validator.validate(df, lazy=True)
+                if callable(validator):
+                    if hasattr(validator, 'validate'):
+                        validator.validate(df, lazy=True)
+                    else:
+                        validator().validate(df, lazy=True)
+
             except (SchemaErrors, SchemaError):
                 logger.error(f'Got error while validating {file_to_validate}')
                 raise
@@ -460,4 +484,3 @@ class FileHandler:
         if energy_consumption.with_suffix('.csv').is_file() and energy_requirement.with_suffix('.csv').is_file():
             return True
         return False
-

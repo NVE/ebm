@@ -2,6 +2,20 @@
 Changelog
 =========
 
+Version 1.2.2 - 2026-12-03
+--------------------------
+
+Fixed
+^^^^^
+
+* Use fifth column to read calibration factors extra paramater instead of the last column. Fixes bug when using custom
+  columns or inadvertently adding extra empty columns to the calibration spreadsheet.
+
+
+Added
+^^^^^
+
+* calibrate_heating_systems return extra columns add, sub, and original_share so to clarify distribution flow.
 
 Version 1.2.1 - 2026-11-25
 --------------------------

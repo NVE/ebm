@@ -40,6 +40,9 @@ select = [ # Use listed rules for all files
     "RET", # flake8-return
     "RSE", # flake8-raise
     "RUF", # ruff-specific-rules
+    "S105", # hardcoded password string
+    "S106", # hardcoded password function argument
+    "S107", # hardcoded password default argument
     "SIM", # flake8-simplify
     "SLF", # flake8-self
     "UP", # pyupgrade

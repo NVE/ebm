@@ -1,0 +1,15 @@
+extend = "ruff.toml"
+
+[lint]
+select = [
+    "S105", # hardcoded-password-string
+    "S106", # hardcoded-password-func-arg
+    "S107", # hardcoded-password-default
+    ]
+
+[lint.per-file-ignores]
+"test_*.py" = [
+    "S105",
+    "S106",
+    "S107",
+]

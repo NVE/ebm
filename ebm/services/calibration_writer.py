@@ -52,7 +52,7 @@ class ComCalibrationReader:
                     variabel = EnergyPurpose(factor_name) if factor_name.lower() != 'elspesifikt' else EnergyPurpose.ELECTRICAL_EQUIPMENT
                 else:
                     variabel = factor_name
-                    extra = row[-1]
+                    extra = row[4]
                     if not extra or extra.strip() in ('?', ''):
                         extra = HeatingSystems.ELECTRICITY
 

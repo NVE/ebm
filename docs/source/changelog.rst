@@ -2,6 +2,43 @@
 Changelog
 =========
 
+Version 1.2.2 - 2026-12-03
+--------------------------
+
+Fixed
+^^^^^
+
+* Use fifth column to read calibration factors extra paramater instead of the last column. Fixes bug when using custom
+  columns or inadvertently adding extra empty columns to the calibration spreadsheet.
+
+
+Added
+^^^^^
+
+* calibrate_heating_systems return extra columns add, sub, and original_share so to clarify distribution flow.
+
+Version 1.2.1 - 2026-11-25
+--------------------------
+
+Fixed
+^^^^^
+
+* ebm-calibrate read input directory from environment variable EBM_INPUT_DIRECTORY and command line argument --input.
+
+
+Version 1.2.0 - 2026-10-22
+--------------------------
+
+Added
+^^^^^
+
+* Support for writing energy-use output to csv, in addition to Excel.
+
+Fixed
+^^^^^
+
+* Better error message when output file is an existing directory.
+
 
 Version 1.1.1 - 2026-09-18
 --------------------------

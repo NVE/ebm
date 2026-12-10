@@ -16,25 +16,209 @@ from ebm.model.energy_purpose import EnergyPurpose
 from ebm.model.file_handler import FileHandler
 
 
-def test_get_area_per_person():
-    area_per_person = pd.DataFrame({
-        'building_category': {0: 'kindergarten', 1: 'retail'},
-        'area_per_person': {0: 0.6, 1: 6.0}})
+@pytest.mark.parametrize('floor_area_column_name',[
+    'flood_area_new_apartment_block',
+    'floor_area_new_apartment_block',
+])
+def test_get_new_buildings_residential_rename_flood_area_new_apartment_block(floor_area_column_name):
+    new_buildings_residential_csv = pd.DataFrame({
+        'year': {0: 2020, 1: 2021},
+        'new_house_share': {0: 0.44, 1: 0.43},
+        'new_apartment_block_share': {0: 0.56, 1: 0.57},
+        'floor_area_new_house': {0: 154, 1: 154},
+        floor_area_column_name: {0: 69, 1: 69}})
 
     fh = FileHandler()
-    fh.get_area_per_person = Mock(return_value=area_per_person)
+    fh.get_new_buildings_residential = Mock(return_value=new_buildings_residential_csv)
     dm = DatabaseManager(file_handler=fh)
+
+    actual = dm.get_new_buildings_residential()
+
+    expected = pd.DataFrame({
+        'new_house_share': {2020: 0.44, 2021: 0.43},
+        'new_apartment_block_share': {2020: 0.56, 2021: 0.57},
+        'floor_area_new_house': {2020: 154, 2021: 154},
+        'floor_area_new_apartment_block': {2020: 69, 2021: 69}},
+    index=pd.Index([2020, 2021], name='year'))
+
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.parametrize('building_category, expected_building_category, condition, expected_condition', [
+    pytest.param('jail+kindergarten', ['jail', 'jail', 'kindergarten', 'kindergarten'],
+                 'small_measure+demolition', ['small_measure', 'demolition', 'small_measure', 'demolition'],
+                 id='dual_plus'),
+    pytest.param('default',
+                 ['big_house', 'house', 'jail', 'kindergarten'],
+                 'small_measure',
+                 ['small_measure', 'small_measure', 'small_measure', 'small_measure'],
+                 id='building_category_default'),
+    pytest.param('kindergarten',
+                 ['kindergarten', 'kindergarten', 'kindergarten'],
+                 'default',
+                 ['small_measure', 'renovation', 'demolition'],
+                id='condition_default'),
+    pytest.param('house',
+                 ['house', 'house', 'house'],
+                 'default',
+                 ['small_measure', 'renovation', 'demolition'],
+                 id='condition_default'),
+    pytest.param('big_house',
+                 ['big_house'],
+                 'renovation+renovation',
+                 ['renovation'],
+                 id='condition_plus'),
+    pytest.param('residential',
+                 ['big_house', 'house'],
+                 'renovation',
+                 ['renovation', 'renovation'],
+                 id='building_category_residential'),
+    pytest.param('non_residential+kindergarten',
+                 ['jail', 'kindergarten'],
+                 'demolition',
+                 ['demolition', 'demolition'],
+                 id='building_category_non_residential'),
+    pytest.param('non_residential+non_residential+jail+kindergarten',
+                 ['jail', 'kindergarten'],
+                 'demolition',
+                 ['demolition', 'demolition'],
+                 id='duplicate_non_residential'),
+])
+def test_get_scurve_params_explode_plus(simple_file_handler: FileHandler, building_category, expected_building_category, condition, expected_condition):
+    s_curve = pd.DataFrame({
+        'building_category': [building_category],
+        'condition': [condition],
+        'earliest_age_for_measure': [10],
+        'average_age_for_measure': [2.0],
+        'rush_period_years': [3.0],
+        'last_age_for_measure': [3.0],
+        'rush_share': [3.0],
+        'never_share': [3.0],
+    }
+    )
+    simple_file_handler.get_s_curve = Mock(return_value=s_curve)
+    dm = DatabaseManager(file_handler=simple_file_handler)
+
+    res = dm.get_scurve_params().reset_index(drop=True)
+    expected= pd.DataFrame({
+        'building_category': expected_building_category,
+        'condition': expected_condition,
+        'earliest_age_for_measure': [10]*len(expected_building_category),
+    })
+
+    pd.testing.assert_frame_equal(res[['building_category', 'condition', 'earliest_age_for_measure']], expected, check_like=True)
+
+
+def test_get_scurve_params_keep_last_definition_on_duplicates(simple_file_handler: FileHandler):
+    s_curve= pd.DataFrame({
+        'building_category': ['jail', 'jail',],
+        'condition': ['small_measure', 'small_measure',],
+        'earliest_age_for_measure': [1, 2, ],
+        'average_age_for_measure': [1.0, 2.0, ],
+        'rush_period_years': [1.0, 2.0, ],
+        'last_age_for_measure': [1.0, 2.0,],
+        'rush_share': [1.0, 2.0, ],
+        'never_share': [1.0, 2.0, ],
+    })
+    
+    simple_file_handler.get_s_curve = Mock(return_value=s_curve)
+    dm = DatabaseManager(file_handler=simple_file_handler)
+
+    res = dm.get_scurve_params().reset_index(drop=True)
+    expected = pd.DataFrame({
+            'building_category': ['jail'],
+            'condition': ['small_measure'],
+            'earliest_age_for_measure': [2],
+        }
+    )
+
+    pd.testing.assert_frame_equal(res[['building_category', 'condition', 'earliest_age_for_measure']], expected, check_like=True)
+
+
+def test_get_scurve_params_keep_last_definition_on_duplicates_when_mixing_building_category_and_building_group(simple_file_handler: FileHandler):
+    """
+    This test checks that when there are duplicates, the last definition is kept. The last definition is determined by
+    the lineno column, which is added by add_lineno. The test checks that the result is sorted by lineno before dropping
+    duplicates. There is an issue where the result is not ordered correctly. Possiby related to merge order.
+    """
+
+    s_curve = pd.read_csv(io.StringIO("""
+building_category,condition,earliest_age_for_measure,average_age_for_measure,rush_period_years,last_age_for_measure,rush_share,never_share
+culture+hotel+sports+storage_repairs,small_measure,3,20,20,50,0.8,0.01
+default,small_measure,5,25,20,50,0.8,0.01
+default,renovation,5,45,30,80,0.65,0.02
+culture,small_measure,3,25,20,50,0.8,0.01
+culture,renovation,5,45,40,80,0.7,0.05
+sports,renovation,15,70,40,120,0.65,0.05
+culture,demolition,50,100,30,100,0.7,0.1
+non_residential,demolition,50,101,30,130,0.7,0.05
+culture,demolition,50,102,30,100,0.7,0.1
+        """))
+    building_category = pd.read_csv(io.StringIO("""building_category,building_group
+hotel,non_residential
+big_house,residential
+school,non_residential
+university,non_residential
+culture,non_residential
+sports,non_residential
+holiday_home,holiday_homes"""))
+
+    simple_file_handler.get_s_curve = Mock(return_value=s_curve)
+    simple_file_handler.get_building_category = Mock(return_value=building_category)
+    dm = DatabaseManager(file_handler=simple_file_handler)
+
+    culture = dm.get_scurve_params().reset_index(drop=True).set_index(['building_category', 'condition']).loc['culture']
+    assert pytest.approx(culture.loc[('demolition'), 'average_age_for_measure']) == [102]
+    assert pytest.approx(culture.loc[('small_measure'), 'average_age_for_measure']) == [25]
+    assert pytest.approx(culture.loc[('renovation'), 'average_age_for_measure']) == [45]
+
+
+def test_get_area_per_person(simple_file_handler: FileHandler):
+    area_per_person = pd.DataFrame({
+        'building_category': {0: 'jail', 1: 'kindergarten'},
+        'area_per_person': {0: 0.6, 1: 6.0}})
+
+
+    simple_file_handler.get_area_per_person = Mock(return_value=area_per_person)
+    dm = DatabaseManager(file_handler=simple_file_handler)
 
     result = dm.get_area_per_person()
     expected = pd.Series([0.6, 6.0],
                          name='area_per_person',
-                         index=pd.Index(['kindergarten', 'retail'], name='building_category'))
+                         index=pd.Index(['jail', 'kindergarten'], name='building_category'))
 
     pd.testing.assert_series_equal(result, expected)
 
-    expected = np.float64(6.0)
+    expected = np.float64(0.6)
 
-    retail = dm.get_area_per_person(building_category=BuildingCategory.RETAIL)
+    jail = dm.get_area_per_person(building_category='jail')
+    assert jail == expected
+
+
+@pytest.mark.parametrize('definition', [
+    'jail+kindergarten',
+    'non_residential',
+    'non_residential+jail',
+])
+def test_get_area_per_person_explode_building_category_on_plus(
+        definition: str, simple_file_handler: FileHandler):
+    area_per_person = pd.DataFrame({
+        'building_category': {0: definition},
+        'area_per_person': {0: 0.6}})
+
+    simple_file_handler.get_area_per_person = Mock(return_value=area_per_person)
+    dm = DatabaseManager(file_handler=simple_file_handler)
+
+    result = dm.get_area_per_person()
+    expected = pd.Series([0.6, 0.6],
+                         name='area_per_person',
+                         index=pd.Index(['jail', 'kindergarten'], name='building_category'))
+
+    pd.testing.assert_series_equal(result, expected)
+
+    expected = np.float64(0.6)
+
+    retail = dm.get_area_per_person(building_category='jail')
     assert retail == expected
 
 
@@ -200,14 +384,14 @@ def test_get_get_energy_req_original_condition_expand_unique_columns():
     pd.testing.assert_frame_equal(result, expected, check_like=True)
 
 @pytest.fixture
-def simple_file_handler():
+def simple_file_handler() -> FileHandler:
     mock_file_handler = Mock(spec=FileHandler)
     mock_file_handler.get_building_category.return_value=pd.DataFrame(
         {
             'building_category': ['big_house', 'house', 'jail', 'kindergarten'],
             'building_group': ['residential', 'residential', 'non_residential', 'non_residential'],
         })
-
+    #pd.DataFrame({'building_condition': building_conditions, 'building_condition_alias': [self.DEFAULT_VALUE] * len(building_conditions)})
     mock_file_handler.get_building_code.return_value = pd.DataFrame(
         {
             'building_code': ['TEK01', 'TEK02']
@@ -413,7 +597,254 @@ def test_behaviour_factor(simple_file_handler):
     pd.testing.assert_frame_equal(heating_rv_actual, expected_df, check_like=True)
 
 
-def test_behaviour_factor_explode_on_plus(simple_file_handler):
+def test_get_heating_system_forecast(simple_file_handler):
+    heating_system_forecast_csv = pd.DataFrame(
+        [
+            ['residential', 'TEK01', 'DH', 'Electricity', 0.1, 0.2, 0.3,],
+            ['residential', 'TEK02', 'DH', 'Electricity', 0.2, 0.2, 0.2,],
+            ['kindergarten', 'default', 'DH', 'Electricity', 0.3, 0.3, 0.3,],
+            ['jail', 'TEK01+TEK02', 'DH', 'Electricity', 0.4, 0.4, 0.4,],
+
+        ],
+        columns=['building_category', 'building_code', 'heating_systems', 'new_heating_systems', 2024, 2025, 2026],
+    )
+    simple_file_handler.get_heating_system_forecast.return_value = heating_system_forecast_csv
+    dm = DatabaseManager(simple_file_handler, years=YearRange(2021, 2026))
+
+    actual = dm.get_heating_system_forecast()
+    assert isinstance(actual, pd.DataFrame)
+
+    expected_columns = ['building_category', 'building_code', 'heating_systems', 'new_heating_systems', 2024, 2025, 2026, 'lineno']
+    assert set(expected_columns).symmetric_difference(actual.columns) == set()
+    expected_df = pd.DataFrame(
+        data=[
+            ['big_house', 'TEK01', 'DH', 'Electricity', 0.1, 0.2, 0.3,2,],
+            ['big_house', 'TEK02', 'DH', 'Electricity', 0.2, 0.2, 0.2,3,],
+            ['house', 'TEK01', 'DH', 'Electricity', 0.1, 0.2, 0.3,2,],
+            ['house', 'TEK02', 'DH', 'Electricity', 0.2, 0.2, 0.2,3,],
+            ['jail', 'TEK01', 'DH', 'Electricity', 0.4, 0.4, 0.4,5,],
+            ['jail', 'TEK02', 'DH', 'Electricity', 0.4, 0.4, 0.4,5,],
+            ['kindergarten', 'TEK01', 'DH', 'Electricity', 0.3, 0.3, 0.3,4,],
+            ['kindergarten', 'TEK02', 'DH', 'Electricity', 0.3, 0.3, 0.3,4,],
+        ],
+        columns=expected_columns,
+    )
+    pd.testing.assert_frame_equal(actual, expected_df, check_like=True)
+
+
+def test_get_calibrate_heating_systems(simple_file_handler):
+    heating_system_forecast_csv = pd.DataFrame(
+        [
+            ['residential', 'DH', 'Electricity', 0.1, ],
+            ['non_residential', 'DH', 'Electricity', 0.2, ],
+            ['big_house+house+non_residential', 'Electric boiler', 'Electricity', 0.3, ],
+            ['default', 'Electricity - Bio', 'Electricity', 0.4, ],
+            ['default', 'Electricity - Bio', 'Electricity', 0.4, ],
+        ],
+        columns=['building_category', 'to', 'from', 'factor'],
+    )
+    simple_file_handler.get_calibrate_heating_systems.return_value = heating_system_forecast_csv
+    dm = DatabaseManager(simple_file_handler, years=YearRange(2021, 2026))
+
+    actual = dm.get_calibrate_heating_systems()
+    assert 'lineno' in actual.columns
+    assert 'building_category' in actual.columns
+    assert isinstance(actual, pd.DataFrame)
+
+    expected_columns = ['building_category', 'to', 'from', 'factor', 'lineno']
+    assert set(expected_columns).symmetric_difference(actual.columns) == set()
+    expected_df = pd.DataFrame(
+        data=[
+            [2, 'big_house'],
+            [4, 'big_house'],
+            [6, 'big_house'],
+            [2, 'house'],
+            [4, 'house'],
+            [6, 'house'],
+            [3, 'jail'],
+            [4, 'jail'],
+            [6, 'jail'],
+            [3, 'kindergarten'],
+            [4, 'kindergarten'],
+            [6, 'kindergarten'],
+        ],
+        columns=['lineno', 'building_category'],
+    )
+    pd.testing.assert_frame_equal(actual[['lineno', 'building_category']], expected_df[['lineno', 'building_category']], check_like=True)
+
+
+def test_get_heating_system_initial_shares(simple_file_handler):
+    heating_system_initial_shares_csv = pd.DataFrame(
+        [
+            ['house', 'TEK01', 'DH', 2021, 0.1, ],
+            ['house', 'TEK01', 'Electricity', 2021, 0.2, ],
+            ['house', 'TEK01', 'Electricity - Bio', 2021, 0.3, ],
+            ['house', 'TEK01', 'DH - Bio', 2021, 0.4, ],
+        ],
+        columns=['building_category',  'building_code', 'heating_systems', 'year', 'heating_system_share', ],
+    )
+    simple_file_handler.get_heating_systems_shares_start_year.return_value = heating_system_initial_shares_csv
+    dm = DatabaseManager(simple_file_handler, years=YearRange(2021, 2026))
+
+    actual = dm.get_heating_system_initial_shares()
+    assert 'lineno' in actual.columns
+    assert 'building_category' in actual.columns
+    assert isinstance(actual, pd.DataFrame)
+
+    expected_columns = {'building_category', 'building_code', 'heating_systems', 'year', 'heating_system_share', 'lineno', 'dupe'}
+    assert expected_columns.symmetric_difference(actual.columns) == set()
+    expected_df = pd.DataFrame(
+        data=[
+            ['house', 'TEK01', 'DH', 2021, 0.1, 2, False],
+            ['house', 'TEK01', 'DH - Bio', 2021, 0.4, 5, False],
+            ['house', 'TEK01', 'Electricity', 2021, 0.2, 3, False],
+            ['house', 'TEK01', 'Electricity - Bio', 2021, 0.3, 4, False],
+        ],
+        columns=['building_category', 'building_code', 'heating_systems', 'year', 'heating_system_share', 'lineno', 'dupe'],
+    )
+    pd.testing.assert_frame_equal(actual, expected_df, check_like=True)
+
+
+@pytest.mark.parametrize(
+    ('column', 'column_value', 'expected_values',),
+    [
+        pytest.param('building_category',
+                     'residential',
+                     ['big_house', 'big_house', 'big_house', 'big_house', 'house', 'house', 'house', 'house', ],
+                     id='building_category_residential'),
+        pytest.param('building_category',
+                     'house+kindergarten',
+                     ['house', 'house', 'house', 'house', 'kindergarten', 'kindergarten', 'kindergarten', 'kindergarten',],
+                     id='building_category_house_kindergarten'),
+        pytest.param('building_category',
+                     'non_residential',
+                     ['jail', 'jail', 'jail', 'jail', 'kindergarten', 'kindergarten', 'kindergarten', 'kindergarten', ],
+                     id='building_category_non_residential'),
+        pytest.param('building_code',
+                     'TEK01+TEK02',
+                     ['TEK01', 'TEK01', 'TEK01', 'TEK01', 'TEK02', 'TEK02', 'TEK02', 'TEK02'],
+                     id='building_code_TEK01_TEK02'),
+        pytest.param('building_code',
+                     'default',
+                     ['TEK01', 'TEK01', 'TEK01', 'TEK01', 'TEK02', 'TEK02', 'TEK02', 'TEK02'],
+                     id='building_code_default'),
+        pytest.param('building_category',
+                     'residential+house+big_house',
+                     ['big_house', 'big_house', 'big_house', 'big_house', 'house', 'house', 'house', 'house', ],
+                     id='building_category_residential_house_big_house'),
+    ]
+)
+def test_get_heating_system_initial_shares_expand_columns(simple_file_handler, column, column_value, expected_values):
+    heating_system_initial_shares_csv = pd.DataFrame(
+        [
+            ['house', 'TEK01', 'DH', 2021, 0.1, 2],
+            ['house', 'TEK01', 'DH - Bio', 2021, 0.4, 3],
+            ['house', 'TEK01', 'Electricity', 2021, 0.2, 4],
+            ['house', 'TEK01', 'Electricity - Bio', 2021, 0.3, 5],
+        ],
+        columns=['building_category',  'building_code', 'heating_systems', 'year', 'heating_system_share', 'lineno'],
+    )
+
+    heating_system_initial_shares_csv[column] = column_value
+
+    simple_file_handler.get_heating_systems_shares_start_year.return_value = heating_system_initial_shares_csv
+    dm = DatabaseManager(simple_file_handler, years=YearRange(2021, 2026))
+
+    actual = dm.get_heating_system_initial_shares()[[column, 'lineno']]
+
+    expected_df = pd.DataFrame(
+        data={
+            column: expected_values,
+            'lineno': [2, 3, 4, 5, 2, 3, 4, 5],
+        },
+        columns=[column, 'lineno'],
+    )
+    pd.testing.assert_frame_equal(actual, expected_df, check_like=True)
+
+
+def test_get_heating_system_initial_shares_split_heating_systems_on_plus(simple_file_handler):
+    heating_system_initial_shares_csv = pd.DataFrame(
+        [
+            ['kindergarten', 'TEK01', 'DH+Electricity', 2021, 0.1, 2],
+        ],
+        columns=['building_category',  'building_code', 'heating_systems', 'year', 'heating_system_share', 'lineno'],
+    )
+
+    simple_file_handler.get_heating_systems_shares_start_year.return_value = heating_system_initial_shares_csv
+    dm = DatabaseManager(simple_file_handler, years=YearRange(2021, 2026))
+
+    actual = dm.get_heating_system_initial_shares()[['building_category', 'building_code', 'heating_systems', 'lineno']]
+
+    expected_df = pd.DataFrame(
+        data={
+            'building_category': ['kindergarten', 'kindergarten'],
+            'building_code': ['TEK01', 'TEK01'],
+            'heating_systems': ['DH', 'Electricity'],
+            'lineno': [2, 2],
+        },
+    )
+    pd.testing.assert_frame_equal(actual, expected_df, check_like=True)
+
+
+def test_get_heating_system_initial_shares_dedupes_and_score_by_lineno(simple_file_handler):
+    heating_system_initial_shares_csv = pd.DataFrame(
+        [
+            ['residential', 'TEK01', 'DH', 2021, 1.0, 2],
+            ['residential', 'default', 'DH', 2021, 1.0, 3],
+            ['house', 'TEK01', 'DH', 2021, 1.0, 4],
+            ['jail', 'TEK01', 'DH', 2021, 1.0, 5],
+            ['jail', 'TEK01', 'DH', 2021, 1.0, 6],
+        ],
+        columns=['building_category',  'building_code', 'heating_systems', 'year', 'heating_system_share', 'lineno'],
+    )
+
+    simple_file_handler.get_heating_systems_shares_start_year.return_value = heating_system_initial_shares_csv
+    dm = DatabaseManager(simple_file_handler, years=YearRange(2021, 2026))
+
+    actual = dm.get_heating_system_initial_shares()[['building_category', 'building_code', 'lineno', 'dupe']]
+    expected_df = pd.DataFrame(
+        data=[
+            {'building_category': 'big_house', 'building_code': 'TEK01', 'lineno': 2, 'dupe': False, },
+            {'building_category': 'big_house', 'building_code': 'TEK02', 'lineno': 3, 'dupe': False,},
+            {'building_category': 'house', 'building_code': 'TEK01', 'lineno': 4, 'dupe': False,},
+            {'building_category': 'house', 'building_code': 'TEK02', 'lineno': 3, 'dupe': False,},
+            {'building_category': 'jail', 'building_code': 'TEK01', 'lineno': 5, 'dupe': True,},
+            {'building_category': 'jail', 'building_code': 'TEK01', 'lineno': 6, 'dupe': True,},
+        ]
+    )
+    pd.testing.assert_frame_equal(actual.reset_index(drop=True), expected_df, check_like=True)
+
+
+def test_get_heating_system_forecast_drop_duplicates_when_heating_systems_are_different(simple_file_handler):
+    """
+    There can be multiple unique combinations of heating_systems and new_heating_systems.
+
+    This test makes sure expand_building_category_building_code does not drop unique combinations.
+    """
+
+    heating_system_forecast_csv = pd.read_csv(io.StringIO("""
+kindergarten,TEK01,DH,Gas,0.2,0.1
+kindergarten,TEK01,Gas,DH,1.0,1.0
+kindergarten,TEK01,Gas,Electric boiler,0.05,0.075
+kindergarten,TEK01,Gas,DH,0.05,0.075
+""".strip()), names=['building_category', 'building_code', 'heating_systems', 'new_heating_systems', 2021, 2022], skipinitialspace=True)
+
+    simple_file_handler.get_heating_system_forecast.return_value = heating_system_forecast_csv
+    dm = DatabaseManager(simple_file_handler, years=YearRange(2021, 2026))
+    actual = dm.get_heating_system_forecast()
+
+    expected = pd.DataFrame(
+        data=[
+            ['kindergarten', 'TEK01', 'DH', 'Gas', 0.2, 0.1, 2],
+            ['kindergarten', 'TEK01', 'Gas', 'DH', 0.05, 0.075, 5],
+            ['kindergarten', 'TEK01', 'Gas', 'Electric boiler', 0.05, 0.075, 4],
+        ],
+        columns=['building_category', 'building_code', 'heating_systems', 'new_heating_systems', 2021, 2022, 'lineno'])
+
+    pd.testing.assert_frame_equal(actual.reset_index(drop=True), expected)
+
+
+def test_behaviour_factor_explode_on_plus(simple_file_handler: FileHandler):
     behaviour_factor_df = pd.DataFrame(
         [
             ['default', 'default', 'default', 0.42, None, None],
@@ -432,69 +863,6 @@ def test_behaviour_factor_explode_on_plus(simple_file_handler):
 
     actual_24 = actual.query('building_category in ["kindergarten", "house"] and building_code in ["TEK01", "TEK02"] and purpose in ["heating_rv", "lighting"]')
     assert actual_24.behaviour_factor.tolist() == [0.24] * len(actual_24)
-
-
-def test_expand_unique_columns_building_category_and_building_code():
-    residential = pd.DataFrame(data=[
-        ['residential', 'default', 'lighting', 'residential-default-lighting'],
-        ['house', 'TEK03', 'lighting', 'house-tek03-lighting'],
-        ['house', 'TEK01+TEK02', 'lighting', 'house-tek01+tek02-lighting'],
-        ['apartment_block', 'TEK01', 'lighting', 'apartment_block-tek01-lighting'],
-        ['residential', 'default', 'lighting', 'residential-default-lighting-2'],
-    ],
-        columns=['building_category', 'building_code', 'purpose', 'v'])
-    dm = DatabaseManager(Mock())
-    dm.get_building_code_list = Mock(return_value=pd.DataFrame(['TEK01', 'TEK02', 'TEK03'], columns=['building_code']).building_code.unique())
-
-    result = dm.explode_unique_columns(residential, unique_columns=['building_category', 'building_code', 'purpose'])
-    r = result.set_index(['building_category', 'building_code', 'purpose'])
-
-    assert r.loc[('house', 'TEK01', 'lighting'), 'v'] == 'house-tek01+tek02-lighting'
-    assert r.loc[('house', 'TEK02', 'lighting'), 'v'] == 'house-tek01+tek02-lighting'
-    assert r.loc[('house', 'TEK03', 'lighting'), 'v'] == 'house-tek03-lighting'
-    assert r.loc[('apartment_block', 'TEK01', 'lighting'), 'v'] == 'apartment_block-tek01-lighting'
-    assert r.loc[('apartment_block', 'TEK02', 'lighting'), 'v'] == 'residential-default-lighting'
-    assert r.loc[('apartment_block', 'TEK03', 'lighting'), 'v'] == 'residential-default-lighting'
-    assert len(r) == 6
-
-
-def test_expand_building_category_column_default_and_groups():
-    residential = pd.DataFrame(data=[
-        ['residential', 'TEK01', 'residential-tek01'],
-        ['non_residential', 'TEK01', 'non_residential-tek01'],
-        ['default', 'TEK02', 'default-tek02'],
-        ['house+hotel', 'TEK03', 'house+hotel-tek03']
-    ],
-        columns=['building_category', 'building_code', 'v'])
-    dm = DatabaseManager(Mock())
-
-    dm.get_building_code_list = Mock(return_value=['TEK01', 'TEK02', 'TEK03'])
-    # explode_building_code_column does not change the dataframe
-    dm.explode_building_code_column = lambda df,c: df
-    result = dm.explode_unique_columns(residential, unique_columns=['building_category', 'building_code'])
-    r = result.set_index(['building_category', 'building_code'])
-
-    assert r.loc[(BuildingCategory.HOUSE, 'TEK01'), 'v'] == 'residential-tek01'
-    assert r.loc[(BuildingCategory.APARTMENT_BLOCK, 'TEK01'), 'v'] == 'residential-tek01'
-    assert r.loc[(BuildingCategory.KINDERGARTEN, 'TEK01'), 'v'] == 'non_residential-tek01'
-    assert r.loc[(BuildingCategory.SCHOOL, 'TEK01'), 'v'] == 'non_residential-tek01'
-    assert r.loc[(BuildingCategory.UNIVERSITY, 'TEK01'), 'v'] == 'non_residential-tek01'
-    assert r.loc[(BuildingCategory.OFFICE, 'TEK01'), 'v'] == 'non_residential-tek01'
-    assert r.loc[(BuildingCategory.RETAIL, 'TEK01'), 'v'] == 'non_residential-tek01'
-    assert r.loc[(BuildingCategory.HOTEL, 'TEK01'), 'v'] == 'non_residential-tek01'
-    assert r.loc[(BuildingCategory.HOSPITAL, 'TEK01'), 'v'] == 'non_residential-tek01'
-    assert r.loc[(BuildingCategory.NURSING_HOME, 'TEK01'), 'v'] == 'non_residential-tek01'
-    assert r.loc[(BuildingCategory.CULTURE, 'TEK01'), 'v'] == 'non_residential-tek01'
-    assert r.loc[(BuildingCategory.SPORTS, 'TEK01'), 'v'] == 'non_residential-tek01'
-    assert r.loc[(BuildingCategory.STORAGE, 'TEK01'), 'v'] == 'non_residential-tek01'
-
-    for bc in BuildingCategory:
-        assert r.loc[(bc, 'TEK02'), 'v'] == 'default-tek02'
-
-    assert r.loc[(BuildingCategory.HOUSE, 'TEK03'), 'v'] == 'house+hotel-tek03'
-    assert r.loc[(BuildingCategory.HOTEL, 'TEK03'), 'v'] == 'house+hotel-tek03'
-
-    assert len(r) == 28
 
 
 def test_make_building_purpose_with_year():
@@ -907,3 +1275,50 @@ house,TEK10,heating_rv+heating_dhw,renovation_and_small_measure,0.099,9"""))
     ).reduction_share
 
     assert matching_reduction_shares.to_list() == [expected_reduction_share]
+
+
+def test_get_observed_construction():
+    """The wide area file should be melted to one row per building_category and year."""
+    area_new_residential_buildings = pd.DataFrame(
+        {'house': [0.0, 2733711.5], 'apartment_block': [100.0, 1152796.0]},
+        index=pd.Index([2020, 2021], name='year'))
+
+    mock_fh = MagicMock(spec=FileHandler)
+    mock_fh.get_building_category_area.return_value = area_new_residential_buildings
+    mock_fh.get_building_category.return_value = pd.DataFrame({
+        'building_category': ['house', 'apartment_block'],
+        'building_group': ['residential', 'residential'],
+    })
+
+    dm = DatabaseManager(file_handler=mock_fh)
+    result = dm.get_observed_construction()
+
+    expected = pd.DataFrame({
+        'building_category': ['house', 'house', 'apartment_block', 'apartment_block'],
+        'year': [2020, 2021, 2020, 2021],
+        'observed_floor_area': [0.0, 2733711.5, 100.0, 1152796.0],
+    })
+
+    pd.testing.assert_frame_equal(result.reset_index(drop=True), expected)
+
+
+def test_get_observed_construction_drops_unknown_building_category():
+    """Columns that are not a known building_category should not be part of the result."""
+    area_new_residential_buildings = pd.DataFrame(
+        {'house': [1.0, 2.0], 'unknown_category': [3.0, 4.0]},
+        index=pd.Index([2020, 2021], name='year'))
+
+    mock_fh = MagicMock(spec=FileHandler)
+    mock_fh.get_building_category_area.return_value = area_new_residential_buildings
+    mock_fh.get_building_category.return_value = pd.DataFrame({
+        'building_category': ['house', 'apartment_block'],
+        'building_group': ['residential', 'residential'],
+    })
+
+    dm = DatabaseManager(file_handler=mock_fh)
+    result = dm.get_observed_construction()
+
+    assert result.building_category.to_list() == ['house', 'house']
+    assert result.observed_floor_area.to_list() == [1.0, 2.0]
+    assert '_merge' not in result.columns
+

@@ -553,8 +553,8 @@ class DatabaseManager:
         )
         building_categories = self.get_building_category_alias()
         purposes = self.get_purpose_alias()
-        heating_rv = purposes[purposes.purpose == 'heating_rv'].copy()
-        building_category_purpose = building_categories.merge(heating_rv, how='cross')
+
+        building_category_purpose = building_categories.merge(purposes, how='cross')
         all_calibrate_heating_rv = split_df.merge(
             building_category_purpose.drop(columns=['lineno'], errors='ignore'),
             how='right',

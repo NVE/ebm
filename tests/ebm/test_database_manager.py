@@ -476,32 +476,30 @@ def test_get_energy_req_reduction_per_condition_expands_default_aliases_and_cond
     pd.testing.assert_frame_equal(df, expected_df)
 
 
-def test_get_calibrate_heating_rv(simple_file_handler):
+def test_get_calibrate_heating_rv_support_all_purposes(simple_file_handler):
     dm = DatabaseManager(simple_file_handler)
 
-    simple_file_handler.get_calibrate_heating_rv.return_value = pd.DataFrame([
+    simple_file_handler.get_calibrate_heating_rv.return_value = pd.DataFrame(
+        [
+            ('non_residential', 'heating_rv', 0.9),
             ('kindergarten', 'heating_rv', 1.1),
-            ('jail+big_house', 'heating_rv', 3.4),
-            ('residential', 'heating_rv', 1.2),
-            ('kindergarten', 'heating_dhw', 0.0),
-            ('kindergarten', 'electrical_equipment', 0.0),
+            ('kindergarten', 'heating_dhw', 1.2),
+            ('kindergarten', 'cooling', 1.3),
+            ('kindergarten', 'lighting', 1.4),
+            ('kindergarten', 'electrical_equipment+fans_and_pumps', 1.5),
         ],
         columns=['building_category', 'purpose', 'heating_rv_factor'],
     )
 
-    result = dm.get_calibrate_heating_rv().reset_index()
+    result = dm.get_calibrate_heating_rv().set_index(['building_category', 'purpose'])
 
-    expected = pd.DataFrame(
-        [
-            (0, 'big_house', 'heating_rv', 3.4),
-            (1, 'house', 'heating_rv', 1.2),
-            (2, 'jail', 'heating_rv', 3.4),
-            (3, 'kindergarten', 'heating_rv', 1.1),
-        ],
-        columns=['index', 'building_category', 'purpose', 'heating_rv_factor'],
-    )
-
-    pd.testing.assert_frame_equal(result, expected, check_like=True)
+    assert result.loc['kindergarten', 'heating_rv'].heating_rv_factor == 1.1
+    assert result.loc['kindergarten', 'heating_dhw'].heating_rv_factor == 1.2
+    assert result.loc['kindergarten', 'cooling'].heating_rv_factor == 1.3
+    assert result.loc['kindergarten', 'lighting'].heating_rv_factor == 1.4
+    assert result.loc['kindergarten', 'electrical_equipment'].heating_rv_factor == 1.5
+    assert result.loc['kindergarten', 'fans_and_pumps'].heating_rv_factor == 1.5
+    assert result.loc['jail', 'heating_rv'].heating_rv_factor == 0.9
 
 
 @pytest.mark.parametrize(

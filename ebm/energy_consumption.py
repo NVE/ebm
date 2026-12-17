@@ -120,7 +120,28 @@ class EnergyConsumption:
                    HEATING_RV_TERTIARY_TOTAL, TERTIARY_LOAD_ENERGY_PRODUCT, TERTIARY_LOAD_EFFICIENCY,
                    DHW_TOTAL, DOMESTIC_HOT_WATER_ENERGY_PRODUCT, COOLING_TOTAL, OTHER_TOTAL, HEAT_PUMP, HP_ENERGY_SOURCE, 'kwh', 'gwh']]
 
-    def adjust_heat_pump(self, df):
+    def adjust_heat_pump(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Calculate the heating demand covered by heat pumps.
+
+        For space heating, multiply the adjusted energy requirement by the
+        base-load coverage for both central and air-to-air heat pumps. For
+        domestic hot water, assign the full adjusted requirement to central
+        heat pumps only.
+
+        Parameters
+        ----------
+        df : pandas.DataFrame
+            Energy requirements with a MultiIndex whose third level is
+            ``purpose`` and sixth level is ``heating_systems``. Must contain
+            the ``eq_ts`` and ``base_load_coverage`` columns.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The input DataFrame, modified in place. ``RV_HP`` is updated for
+            applicable rows, and ``hp_source`` identifies the heat pump type
+            or is ``None`` for other rows.
+        """
         df[HP_ENERGY_SOURCE] = None
         gass = ['HP Central heating - Gas']
         vannbasert = [n for n in df.index.get_level_values('heating_systems').unique() if
@@ -129,16 +150,21 @@ class EnergyConsumption:
                      n.startswith('HP') and n not in vannbasert]
 
         gass_slice = (slice(None), slice(None), slice(None), slice(None), gass)
-        vann_slice = (slice(None), slice(None), ['heating_rv', 'heating_dhw'], slice(None), slice(None),
+        vann_slice = (slice(None), slice(None), 'heating_rv', slice(None), slice(None),
                       vannbasert)  # , 'heating_dhw'
+        vann_slice_dhw = (slice(None), slice(None), 'heating_dhw', slice(None), slice(None), vannbasert)  # , 'heating_dhw'
+
         el_slice = (slice(None), slice(None), ['heating_rv'], slice(None), slice(None), elektrisk)  # 'heating_dhw'
 
-        df.loc[vann_slice, HEAT_PUMP] = df.loc[vann_slice, ADJUSTED_REQUIREMENT] * df.loc[vann_slice, GRUNNLAST_ANDEL]
+        df.loc[vann_slice, HEAT_PUMP] = df.loc[vann_slice, ADJUSTED_REQUIREMENT]  * df.loc[vann_slice, GRUNNLAST_ANDEL]
+        df.loc[vann_slice_dhw, HEAT_PUMP] = df.loc[vann_slice_dhw, ADJUSTED_REQUIREMENT]
         df.loc[vann_slice, HP_ENERGY_SOURCE] = 'Heat pump central heating'
+        df.loc[vann_slice_dhw, HP_ENERGY_SOURCE] = 'Heat pump central heating'
 
         df.loc[el_slice, HEAT_PUMP] = df.loc[el_slice, ADJUSTED_REQUIREMENT] * df.loc[el_slice, GRUNNLAST_ANDEL]
         df.loc[el_slice, HP_ENERGY_SOURCE] = 'Heat pump air-air'
         return df
+
 
     def adjust_other(self, df):
         # lighting, electrical equipment, fans and pumps energy use is calculated by dividing with spesific electricity

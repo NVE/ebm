@@ -1,9 +1,31 @@
+from loguru import logger
 import pandas as pd
 
 from ebm.energy_consumption import HEAT_PUMP, HP_ENERGY_SOURCE
 
 
 def air_source_heat_pump(heating_systems_parameters: pd.DataFrame):
+    """Prepare space-heating parameters for air-to-air heat pumps.
+
+    Parameters
+    ----------
+    heating_systems_parameters : pandas.DataFrame
+        Heating-system parameters with ``heating_system``, ``load_share``,
+        and ``heating_system_share`` columns. The input is not modified.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Rows with ``heating_system`` equal to ``"HP"``, labeled with
+        ``purpose`` as ``"heating_rv"`` and ``hp_source`` as
+        ``"Heat pump air-air"``. ``pump_factor`` is the product of
+        ``load_share`` and ``heating_system_share``.
+
+    Notes
+    -----
+    This function reimplements the air-source heat-pump handling in
+    :meth:`ebm.energy_consumption.EnergyConsumption.adjust_heat_pump`.
+    """
     df = heating_systems_parameters.copy()
     el_slice = df[df['heating_system'] == 'HP'].index
     df.loc[el_slice, 'pump_factor'] = df.loc[el_slice, 'load_share'] * df.loc[el_slice, 'heating_system_share']
@@ -12,15 +34,41 @@ def air_source_heat_pump(heating_systems_parameters: pd.DataFrame):
 
     return  df.query('heating_system=="HP"')
 
-
 def district_heating_heat_pump(heating_systems_parameters: pd.DataFrame):
+    logger.warning('district_heating_heat_pump is deprecated. Use water_source_heat_pump instead.')
+    return water_source_heat_pump(heating_systems_parameters)
+
+def water_source_heat_pump(heating_systems_parameters: pd.DataFrame):
+    """Prepare space-heating and hot-water parameters for central heat pumps.
+
+    Parameters
+    ----------
+    heating_systems_parameters : pandas.DataFrame
+        Heating-system parameters with ``heating_system``, ``load_share``,
+        and ``heating_system_share`` columns. The input is not modified.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Rows with ``heating_system`` equal to ``"HP Central heating"``,
+        expanded to one row per ``purpose`` (``"heating_rv"`` and
+        ``"heating_dhw"``). ``hp_source`` is ``"Heat pump central heating"``.
+        For space heating, ``pump_factor`` is the product of ``load_share``
+        and ``heating_system_share``. For domestic hot water, it is
+        ``heating_system_share`` alone.
+
+    Notes
+    -----
+    This function reimplements the water-source heat-pump handling in
+    :meth:`ebm.energy_consumption.EnergyConsumption.adjust_heat_pump`.
+    """
     df = heating_systems_parameters.copy()
     vann_slice = df[df['heating_system'] == 'HP Central heating'].index
     df.loc[vann_slice, 'pump_factor'] = df.loc[vann_slice, 'load_share'] * df.loc[vann_slice, 'heating_system_share']
     df.loc[vann_slice, HP_ENERGY_SOURCE] = 'Heat pump central heating'
     df.loc[vann_slice, 'purpose'] = 'heating_rv,heating_dhw'
     df = df.assign(**{'purpose': df['purpose'].str.split(',')}).explode('purpose')
-
+    df = df.assign(pump_factor=df.loc[:, 'heating_system_share'].where(df['purpose'] == 'heating_dhw', df.loc[:, 'load_share'] * df.loc[:, 'heating_system_share']))
     return df.query('heating_system=="HP Central heating"')
 
 

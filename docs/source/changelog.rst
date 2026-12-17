@@ -2,6 +2,16 @@
 Changelog
 =========
 
+
+Version 1.2.3 - 2026-12-17
+--------------------------
+
+Fixed
+^^^^^
+
+* Fixes bug where load share was applied to heating_dhw
+
+
 Version 1.2.2 - 2026-12-03
 --------------------------
 

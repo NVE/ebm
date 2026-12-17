@@ -425,7 +425,7 @@ class DatabaseManager:
                                         .pipe(explode_on_plus, column_name='building_condition')
                                         .pipe(explode_on_plus, column_name='purpose')
         )
-        
+
         if len(improvement_building_upgrade[improvement_building_upgrade.building_code=='TEK21']) > 0:
             logger.warning('Detected TEK21 in {filename}', filename=self.file_handler.IMPROVEMENT_BUILDING_UPGRADE)
 
@@ -664,6 +664,9 @@ class DatabaseManager:
         marked = scored.assign(dupe=scored.duplicated(subset=['building_category', 'building_code', 'heating_systems', ], keep=False))
         return marked
 
+    def get_heating_systems_shares_start_year(self):
+        logger.warning('get_heating_systems_shares_start_year is deprecated. Use get_heating_system_initial_shares instead.')
+        return self.get_heating_system_initial_shares()
 
     def get_heating_system_efficiencies(self) -> pd.DataFrame:
         return self.file_handler.get_heating_system_efficiencies()
@@ -695,7 +698,7 @@ class DatabaseManager:
             'dupe',
         ], errors='ignore').reset_index(drop=True)
 
-    
+
     def get_building_category_alias(self) -> pd.DataFrame:
         """Return every building category with category, group, and default aliases."""
         building_categories = self.get_building_category()

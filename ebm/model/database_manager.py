@@ -419,10 +419,13 @@ class DatabaseManager:
         return True
 
     def get_heating_systems_shares_start_year(self):
+        logger.warning('get_heating_systems_shares_start_year is deprecated. Use get_heating_system_initial_shares instead.')
+        return self.get_heating_system_initial_shares()
+
+    def get_heating_system_initial_shares(self):
         df = self.file_handler.get_heating_systems_shares_start_year()
         heating_systems_factor = self.get_calibrate_heating_systems()
         calibrated = calibrate_heating_systems(df, heating_systems_factor)
-
         return calibrated
 
     def get_heating_system_efficiencies(self):

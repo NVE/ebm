@@ -105,7 +105,7 @@ def export_energy_model_reports(years: YearRange, database_manager: DatabaseMana
     logger.debug('Transform to hp')
     expanded_heating_systems_parameter = h_s_param.expand_heating_system_parameters(heating_systems_parameter)
     air_air = h_p.air_source_heat_pump(expanded_heating_systems_parameter)
-    district_heating = h_p.district_heating_heat_pump(expanded_heating_systems_parameter)
+    district_heating = h_p.water_source_heat_pump(expanded_heating_systems_parameter)
 
     production = h_p.heat_pump_production(total_energy_need, air_air, district_heating)
     heat_prod_hp_wide = h_p.heat_prod_hp_wide(production) # 🧮

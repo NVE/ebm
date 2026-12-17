@@ -11,7 +11,7 @@ import pytest
 from ebm.model.building_category import BuildingCategory
 from ebm.model.data_classes import YearRange
 from ebm.model.database_manager import DatabaseManager
-from ebm.model.defaults import default_calibrate_heating_rv
+from ebm.model.defaults import default_calibrate_heating_rv, default_calibrate_energy_consumption
 from ebm.model.energy_purpose import EnergyPurpose
 from ebm.model.file_handler import FileHandler
 
@@ -628,6 +628,21 @@ def test_get_heating_system_forecast(simple_file_handler):
         columns=expected_columns,
     )
     pd.testing.assert_frame_equal(actual, expected_df, check_like=True)
+
+
+def test_file_handler_get_calibrate_heating_systems_returns_empty_default_dataframe(simple_file_handler):
+    calibrate_energy_consumption_csv = default_calibrate_energy_consumption()
+    simple_file_handler.get_calibrate_heating_systems.return_value = calibrate_energy_consumption_csv
+    dm = DatabaseManager(simple_file_handler, years=YearRange(2021, 2026))
+
+    actual = dm.get_calibrate_heating_systems()
+
+    assert actual.empty
+    assert 'building_category' in actual.columns
+    assert 'to' in actual.columns
+    assert 'from' in actual.columns
+    assert 'factor' in actual.columns
+    assert isinstance(actual, pd.DataFrame)
 
 
 def test_get_calibrate_heating_systems(simple_file_handler):

@@ -23,9 +23,9 @@ def default_calibrate_energy_consumption() -> pd.DataFrame:
     pd.DataFrame
     """
     df = pd.DataFrame({
-        'building_category': [],
-        'to': [],
-        'from': [],
-        'factor': []}
-    )
+        'building_category': pd.Series(dtype='str'),
+        'to': pd.Series(dtype='str'),
+        'from': pd.Series(dtype='str'),
+        'factor': pd.Series(dtype='float')
+    })
     return df

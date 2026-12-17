@@ -219,8 +219,15 @@ def explode_building_condition(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def explode_on_plus(df: pd.DataFrame, column_name: str) -> pd.DataFrame:
+    if df is None:
+        raise ValueError("Dataframe df is None")
+    if df.empty:
+        return df
     if column_name not in df.columns:
         msg = f"Dataframe must contain a '{column_name}' column"
+        raise ValueError(msg)
+    if df[column_name].dtype not in [object, 'string']:
+        msg = f'Unable to split column {column_name} of dtype {df[column_name].dtype}'
         raise ValueError(msg)
     if df[column_name].isna().any():
         warning_msg = f"Dataframe '{column_name}' contains {df[column_name].isna().sum()} NaN values"

@@ -35,6 +35,22 @@ def test_explode_on_plus_raise_value_error_on_missing_column():
         explode_on_plus(df.copy(), column_name="column_b")
 
 
+def test_explode_on_plus_return_empty_dataframe():
+    df = pd.DataFrame([], columns=['a', 'b']  ).astype('float64')
+
+    r = explode_on_plus(df, column_name="a")
+    assert df.columns.to_list() == r.columns.to_list()
+
+
+def test_explode_on_plus_raise_value_when_dtype_is_int():
+    df = pd.DataFrame({
+        "column_int": [1, 2],
+    })
+
+    with pytest.raises(ValueError, match=r"Unable to split column column_int of dtype int64"):
+        explode_on_plus(df.copy(), column_name="column_int")
+
+
 @pytest.mark.parametrize(('value', 'message'), [
     (np.nan, r"Dataframe 'column_b' cannot be empty"),
     (None, r"Dataframe 'column_b' cannot be empty"),

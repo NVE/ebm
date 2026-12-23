@@ -12,10 +12,11 @@ User case
    add_a_new_building_code
    custom_building_category
 
+.. only:: internal
 
-.. admonition:: Endringsforslag
+   .. admonition:: Endringsforslag
 
-   Endre navn til user cases? Andre forslag?
+      Endre navn til user cases? Andre forslag?
 
 .. rubric:: Working with input
 

@@ -4,11 +4,15 @@
 Custom building category
 ========================
 
-.. admonition:: Endringsforslag
+.. only:: internal
 
-   *custom building categories* som alternativ tittel for å variere språket i menyen. Det sto tidligere *Add new building categories*.
+   .. admonition:: Endringsforslag
+
+      *custom building categories* som alternativ tittel for å variere språket i menyen. Det sto tidligere *Add new building categories*.
+
 
 This example demonstrates how to use ``EBM`` scenario functionality by adding a new building building categories. There
+are two different types of building categories in ebm with different input file requirements. The difference defines how
 are two different types of building categories in ebm with different input file requirements. The difference defines how
 ebm will calculate constructed floor area for the building category.
 
@@ -17,6 +21,7 @@ Plan
 
 Adding new building categories to ebm involves editing a number of files in the subdirectory |user_case_bc|.
 
+ - Create a new input directory for EBM based on an existing dataset
  - Add the new building category to the model to |building_category_ref|
  - Add existing area to |area_ref|
  - Define s-curves for the building category in |s_curve_ref|
@@ -172,7 +177,7 @@ When done correctly |building_category_ref| in  |user_case_bc| should look like 
 Define existing floor area
 --------------------------
 
-For each building category and building code, you need to define the existing area in |area_ref| in |user_case_bc|. The floor area is defined as m^2 in the column named area.
+For each building category and building code, you need to define the existing area in |area_ref| in |user_case_bc|. The floor area is defined as m^2 in the column named area. The area should reflect existing area as of the model start year. The default start year is the year 2020.
 
 Both ``terraced_house`` and ``prison`` must be present in |area_ref|.
 
@@ -288,10 +293,13 @@ Both ``terraced_house`` and ``prison`` must be present in |s_curve_ref|.
 
         Download `s_curve.csv <../_static/user_case/custom_building_category/s_curve.csv>`_ complete with all s-curves.
 
-.. admonition:: Endringsforslag
+.. only:: internal
 
-   Skal det legges inn at det på dette tidspunkt er mulig å kjøre area-forecast med de nye kategoriene? Ulempe er at TEK17
-   ikke har nybyggingsareal da dette ikke er definert ennå.
+   .. admonition:: Endringsforslag
+
+
+      Skal det legges inn at det på dette tidspunkt er mulig å kjøre area-forecast med de nye kategoriene? Ulempe er at TEK17
+      ikke har nybyggingsareal da dette ikke er definert ennå.
 
 
 Energy need
@@ -475,10 +483,10 @@ The file must have definitions for the new ``prison`` building category.
 
 Residential construction
 ------------------------
+Constructing new residential area require definitions on yearly share of new area per residential building category. Average floor area for new_terrace_house is also specified. Both are defined in two new columns. The columns must be named _new_terraced_house_share_ and _floor_area_new_terraced_house_.
 
-Residential require definitions for yearly share of building category and the average floor area of new buildings. These are defined in |new_buildings_residential_ref| and |area_new_residential_buildings_ref| in |user_case_bc|. The files must have definitions for the new ``terraced_house`` building category.
 
-Define avarage floor area and building category share
+Define average floor area and building category share
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Share of new terraced house buildings and average floor area for terraced house are defined in two new columns. The columns must be named *new_terraced_house_share* and *floor_area_new_terraced_house*.
@@ -535,10 +543,10 @@ Example:
 
         Download `new_buildings_residential.csv <../_static/user_case/custom_building_category/new_buildings_residential.csv>`_.
 
-Define counstruction in the first two years
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Define construction for 2021
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Define construction in the first two years of the model in |area_new_residential_buildings_ref|. The file must have definitions for the new ``terraced_house`` building category.
+New construction need to be specified for 2021 for residential buildings in |area_new_residential_buildings_ref|. The file must have definitions for the new ``terraced_house`` building category.
 
 .. tabs::
 
@@ -570,6 +578,45 @@ Define construction in the first two years of the model in |area_new_residential
    .. tab:: Download
 
       Download `area_new_residential_buildings.csv <../_static/user_case/custom_building_category/area_new_residential_buildings.csv>`_.
+
+
+Heating system transitions
+--------------------------
+
+Heating system forcast is defined in |heating_system_forecast_ref| in |user_case_bc|. The file should have definitions for
+the new terraced_house building category. Prison is already covered by ``non_residential`` and does not need to be added.
+
+
+.. tabs::
+
+   .. tab:: Summary table
+
+        .. csv-table:: Summary heating_system_forecast.csv
+           :header: building_category,building_code,heating_systems,new_heating_systems,2024,…,2030
+
+            terraced_house,default,HP Central heating - Gas,HP Central heating - Electric boiler,0.2,…,1.0
+            terraced_house,default,Electricity - Bio,HP - Bio - Electricity,0.03,…,0.24375
+
+   .. tab:: formatted table
+
+      You should be able to paste the content of this table into |heating_system_forecast_ref| when using Excel
+
+      .. csv-table:: Content heating_system_forecast.csv
+           :file: ../_static/user_case/custom_building_category/heating_system_forecast.csv
+           :header-rows: 1
+
+
+   .. tab:: raw csv
+
+      You can add the raw csv content at the end of |heating_system_forecast_ref| using notepad or a similar text editor.
+
+        .. literalinclude:: ../_static/user_case/custom_building_category/heating_system_forecast.csv
+           :language: csv
+
+   .. tab:: Download
+
+      Download `heating_system_forecast.csv <../_static/user_case/custom_building_category/heating_system_forecast.csv>`_.
+
 
 
 Run the model
@@ -607,190 +654,11 @@ Once you have adapted all the input files listed abouve, you can run the model u
 The model results can be found in the subdirectory named |output_directory|.
 
 
-
-.. admonition:: Endringsforslag
-
-   Dette begynner å bli langt. Skulle innholdet vært fordelt over flere sider?
-
-
-Optional input files
---------------------
-
-All the files listed so far must include the new building categories. There are also some input file that you can add
-the new building categories to if deemed necessary.
-
-
-Heating system transitions
-^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Heating system forcast is defined in |heating_system_forecast_ref| in |user_case_bc|. The file should have definitions for
-the new terraced_house building category. Prison is already covered by ``non_residential`` and does not need to be added.
-
-
-.. tabs::
-
-   .. tab:: Summary table
-
-        .. csv-table:: Summary heating_system_forecast.csv
-           :header: building_category,building_code,heating_systems,new_heating_systems,2024,…,2030
-
-            terraced_house,default,HP Central heating - Gas,HP Central heating - Electric boiler,0.2,…,1.0
-            terraced_house,default,Electricity - Bio,HP - Bio - Electricity,0.03,…,0.24375
-
-   .. tab:: formatted table
-
-      You should be able to paste the content of this table into |heating_system_forecast_ref| when using Excel
-
-      .. csv-table:: Content heating_system_forecast.csv
-           :file: ../_static/user_case/custom_building_category/heating_system_forecast.csv
-           :header-rows: 1
-
-
-   .. tab:: raw csv
-
-      You can add the raw csv content at the end of |heating_system_forecast_ref| using notepad or a similar text editor.
-
-        .. literalinclude:: ../_static/user_case/custom_building_category/heating_system_forecast.csv
-           :language: csv
-
-   .. tab:: Download
-
-      Download `heating_system_forecast.csv <../_static/user_case/custom_building_category/heating_system_forecast.csv>`_.
-
-
-Building condition improvements
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-The new building categories are already covered by |improvement_building_upgrade_ref| using the ``default`` building category. There is
-no need to add the new building categories to this file unless you want to define specific improvements
-
-.. tabs::
-
-   .. tab:: formatted table
-
-      .. csv-table:: Content improvement_building_upgrade.csv
-          :file: ../_static/user_case/custom_building_category/improvement_building_upgrade.csv
-          :header-rows: 1
-
-
-
-Behaviour factor
-^^^^^^^^^^^^^^^^
-
-Behaviour factor already defines values by using ``residential`` and ``non_residential``. Any missing combination of
-building category, building code an purpose missing in this file will have the behaviour factor set to ``1.0``.
-
-
-.. tabs::
-
-   .. tab:: formatted table
-
-      .. csv-table:: Content energy_need_behaviour_factor.csv
-
-         :header: building_category,building_code,purpose,behaviour_factor,start_year,end_year
-            residential,default,default,1,2020,
-            house,PRE_TEK49+TEK69+TEK87+TEK49+TEK97,default,0.9,2020,
-            house,default,lighting,0.85,2020,
-            non_residential,default,default,1.06,2020,
-            retail,default,electrical_equipment,2,2020,
-
-
-If you want ``terraced_house`` to have the same behaviour factor as ``house`` you can replace ``house`` with ``house+terraced_house`` in the building_category column of |energy_need_behaviour_factor_ref| in |user_case_bc|. The file should then look like the example below.
-
-.. tabs::
-
-   .. tab:: formatted table
-
-      You should be able to paste the content of this table into |energy_need_behaviour_factor_ref| when using Excel
-
-      .. csv-table:: Content energy_need_behaviour_factor.csv
-          :file: ../_static/user_case/custom_building_category/energy_need_behaviour_factor.csv
-          :header-rows: 1
-
-   .. tab:: raw csv
-
-      You can add the raw csv content at the end of |energy_need_behaviour_factor_ref| using notepad or a similar text editor.
-
-        .. literalinclude:: ../_static/user_case/custom_building_category/energy_need_behaviour_factor.csv
-           :language: csv
-
-   .. tab:: Download
-
-      Download `energy_need_behaviour_factor.csv <../_static/user_case/custom_building_category/energy_need_behaviour_factor.csv>`_.
-
-
-Calibration files
------------------
-
-heating_rv
-^^^^^^^^^^
-The factor column in ``calibrate_heating_rv.csv`` is used adjust the energy need for heating in the model. The factor is applied to the energy need for heating_rv defined in |energy_need_original_condition_ref|.
-
-The default factor is 1.0. If you want the new building categories calibrated differently, you can update the input file in  |user_case_bc|.
-
-.. tabs::
-
-   .. tab:: formatted table
-
-      .. csv-table:: Content calibrate_heating_rv.csv
-          :file: ../_static/user_case/custom_building_category/calibrate_heating_rv.csv
-          :header-rows: 1
-
-
-energy consumption
-^^^^^^^^^^^^^^^^^^
-
-calibrate_energy_consumption.csv is used to adjust a given heating system's share in favour of another.
-
-``prison`` is covered by ``non_residential`` and does not need to be added. If you want ``terraced_house`` to have the same calibration factor as ``house``, you can replace ``house`` with ``house+terraced_house`` in the building_category column of ``calibrate_energy_consumption.csv`` in |user_case_bc|. The file should then look like the example below.
-
-.. tabs::
-
-   .. tab:: Summmary
-
-      .. csv-table:: Content calibrate_energy_consumption.csv
-
-         :header: building_category,to,from,factor
-            house+terraced_house,Electric boiler,Electricity,1
-            house+terraced_house,DH,Electricity - Bio,0.45
-            house+terraced_house,Electricity,HP - Bio - Electricity,0.9
-            house+terraced_house,Electricity,HP - Electricity,1
-            house+terraced_house,Gas,HP - Electricity,1
-            house+terraced_house,Electricity - Bio,Electricity,0.81
-            house+terraced_house,Electricity - Bio,HP - Electricity,0.75
-            house+terraced_house,HP - Bio - Electricity,Electricity - Bio,0.95
-            house+terraced_house,DH - Bio,Electricity,1
-            house+terraced_house,HP - Bio - Electricity,Electricity,0.98
-            house+terraced_house,HP - Electricity,Electricity,1
-            house+terraced_house,HP Central heating - Bio,Electric boiler,1
-            house+terraced_house,HP Central heating - Electric boiler,Electric boiler,0.5
-            house+terraced_house,HP Central heating - Gas,Electric boiler,1
-            house+terraced_house,Electric boiler - Solar,Electric boiler,1
-            apartment_block,Electric boiler,HP Central heating - Electric boiler,0.4
-            …,…,…,…
-
-   .. tab:: formatted table
-
-      .. csv-table:: Content calibrate_energy_consumption.csv
-          :file: ../_static/user_case/custom_building_category/calibrate_energy_consumption.csv
-          :header-rows: 1
-
-   .. tab:: Download
-
-      Download `calibrate_energy_consumption.csv <../_static/user_case/custom_building_category/calibrate_energy_consumption.csv>`_.
-
-Re-run the model
-----------------
-
-.. code-block:: powershell
-
-   ebm --input=custom-building-categories --open
-
-
-.. tip::
-   EBM will open the result automatically when use use the option ``--open``
-
-
+.. seealso::
+
+    :ref:`Optional changes for custom building categories <optional changes for custom building categories>` describes
+    additional input files that may be updated to include the new building categories if deemed necessary. Optional input
+    files include calibration files, behaviour factor and building condition improvements.
 
 .. |date| date::
 
